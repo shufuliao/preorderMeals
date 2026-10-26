@@ -24,7 +24,7 @@ public class Order {
     private Long id;
 
     @Column(name = "customer_id", nullable = false)
-    private Long customerId;
+    private String customerId;
 
     @Column(nullable = false)
     private String status;
