@@ -1,6 +1,9 @@
 package com.example.preordermeals.controller;
 
 import com.example.preordermeals.dto.CreateOrderRequest;
+import com.example.preordermeals.entity.Order;
+import com.example.preordermeals.service.OrderService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -9,12 +12,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/orders")
+@RequiredArgsConstructor
 public class OrderController {
-    @PostMapping
-    public ResponseEntity<String> createOrder(@RequestBody CreateOrderRequest request) {
-        String message = String.format("收到訂單請求！商品 ID: %d, 數量: %d, 客戶: %s",
-                request.getProductId(), request.getQuantity(), request.getCustomerId());
+    private final OrderService orderService;
 
-        return ResponseEntity.ok(message);
+    @PostMapping
+    public ResponseEntity<Order> createOrder(@RequestBody CreateOrderRequest request) {
+        Order savedOrder = orderService.createOrder(request);
+
+        return ResponseEntity.ok(savedOrder);
     }
 }
