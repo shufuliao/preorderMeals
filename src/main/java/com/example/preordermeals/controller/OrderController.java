@@ -5,10 +5,7 @@ import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/orders")
@@ -21,5 +18,11 @@ public class OrderController {
         Order savedOrder = orderService.createOrder(request);
 
         return ResponseEntity.ok(savedOrder);
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<Order>  getOrderById(@PathVariable Long orderId){
+        Order order = orderService.getOrderById(orderId);
+        return ResponseEntity.ok(order);
     }
 }

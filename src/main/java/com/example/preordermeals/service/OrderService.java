@@ -23,6 +23,12 @@ public class OrderService {
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new RuntimeException("product not found"));
 
+        if (product.getStock() < request.getQuantity() ||
+            product.getPerCustomerLimit() < request.getQuantity()
+        ){
+            throw new IllegalArgumentException("數量錯誤！");
+        }
+
         Order order = Order.builder()
                 .customerId(request.getCustomerId())
                 .status("PENDING")
@@ -42,5 +48,10 @@ public class OrderService {
         order.getItems().add(item);
 
         return orderRepository.save(order);
+    }
+
+    public Order getOrderById(Long orderId){
+        return orderRepository.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("找不到該筆訂單，ID:" + orderId));
     }
 }
