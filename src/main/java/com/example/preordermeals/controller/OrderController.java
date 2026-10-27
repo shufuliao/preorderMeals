@@ -20,8 +20,8 @@ public class OrderController {
         return ResponseEntity.ok(savedOrder);
     }
 
-    @GetMapping("/{id}")
-    public ResponseEntity<Order>  getOrderById(@PathVariable Long orderId){
+    @GetMapping("/{orderId}")
+    public ResponseEntity<Order> getOrderById(@PathVariable Long orderId){
         Order order = orderService.getOrderById(orderId);
         return ResponseEntity.ok(order);
     }
