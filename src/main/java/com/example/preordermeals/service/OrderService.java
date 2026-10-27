@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -53,5 +55,22 @@ public class OrderService {
     public Order getOrderById(Long orderId){
         return orderRepository.findById(orderId)
                 .orElseThrow(() -> new RuntimeException("找不到該筆訂單，ID:" + orderId));
+    }
+
+    private static final Set<String> ALLOWED_STATUS = Set.of("PENDING", "PAID", "CANCELLED", "COMPLETED");
+
+    @Transactional
+    public Order updateOrderStatus(Long id, String status){
+        if (!ALLOWED_STATUS.contains(status)){
+            throw new IllegalArgumentException("不合法的訂單狀態: " + status);
+        }
+
+        Order order = getOrderById(id);
+        order.setStatus(status);
+        return orderRepository.save(order);
+    }
+
+    public List<Order> getAllOrders(){
+        return orderRepository.findAll();
     }
 }
