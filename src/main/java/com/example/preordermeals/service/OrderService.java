@@ -73,4 +73,23 @@ public class OrderService {
     public List<Order> getAllOrders(){
         return orderRepository.findAll();
     }
+
+    public Order cancelOrder(Long orderId){
+        Order order = getOrderById(orderId);
+
+        if( "CANCELLED".equals(order.getStatus())){
+            throw new IllegalStateException("該訂單已經是取消狀態");
+        } else if ("COMPLETED".equals(order.getStatus())) {
+            throw new IllegalStateException("已完成的訂單無法取消");
+        }
+
+        order.setStatus("CANCELLED");
+
+        for(OrderItem item : order.getItems()){
+            Product product = item.getProduct();
+            product.setStock(product.getStock() + item.getQuantity());
+        }
+
+        return orderRepository.save(order);
+    }
 }
