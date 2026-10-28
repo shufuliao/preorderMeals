@@ -92,4 +92,11 @@ public class OrderService {
 
         return orderRepository.save(order);
     }
+
+    public List<Order> getAllOrders(String status){
+        if( status != null && !status.trim().isEmpty()){
+            return orderRepository.findByStatus(status);
+        }
+        return orderRepository.findAll();
+    }
 }

@@ -3,6 +3,7 @@ package com.example.preordermeals.controller;
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.service.OrderService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,7 +17,7 @@ public class OrderController {
     private final OrderService orderService;
 
     @PostMapping
-    public ResponseEntity<Order> createOrder(@RequestBody CreateOrderRequest request) {
+    public ResponseEntity<Order> createOrder(@Valid @RequestBody CreateOrderRequest request) {
         Order savedOrder = orderService.createOrder(request);
 
         return ResponseEntity.ok(savedOrder);
@@ -37,14 +38,16 @@ public class OrderController {
         return ResponseEntity.ok(updatedOrder);
     }
 
-    public ResponseEntity<List<Order>> getAllOrders() {
-        List<Order> orders = orderService.getAllOrders();
-        return ResponseEntity.ok(orders);
-    }
-
     @PatchMapping("/{id}/cancel")
     public ResponseEntity<Order> cancelOrder(@PathVariable("id") Long id){
         Order canceledOrder = orderService.cancelOrder(id);
         return ResponseEntity.ok(canceledOrder);
+    }
+
+    @GetMapping
+    public ResponseEntity<List<Order>> getOrders(
+            @RequestParam(value = "status", required = false) String status) {
+        List<Order> orders = orderService.getAllOrders(status);
+        return ResponseEntity.ok(orders);
     }
 }
