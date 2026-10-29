@@ -8,7 +8,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class CreateOrderRequest {
-    @NotNull(message = "roduct ID 不可為空")
+    @NotNull(message = "Product ID 不可為空")
     private Long productId;
 
     @Min(value = 1, message = "訂購數量至少要 1 個")
