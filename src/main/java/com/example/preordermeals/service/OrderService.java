@@ -54,7 +54,7 @@ public class OrderService {
 
     public Order getOrderById(Long orderId){
         return orderRepository.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("找不到該筆訂單，ID:" + orderId));
+                .orElseThrow(() -> new IllegalArgumentException("找不到該筆訂單，ID:" + orderId));
     }
 
     private static final Set<String> ALLOWED_STATUS = Set.of("PENDING", "PAID", "CANCELLED", "COMPLETED");
