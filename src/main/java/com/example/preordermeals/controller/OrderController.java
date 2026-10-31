@@ -46,8 +46,9 @@ public class OrderController {
 
     @GetMapping
     public ResponseEntity<List<Order>> getOrders(
-            @RequestParam(value = "status", required = false) String status) {
-        List<Order> orders = orderService.getAllOrders(status);
+            @RequestParam(required = false) String customerId,
+            @RequestParam(required = false) String status) {
+        List<Order> orders = orderService.getAllOrders(customerId, status);
         return ResponseEntity.ok(orders);
     }
 }

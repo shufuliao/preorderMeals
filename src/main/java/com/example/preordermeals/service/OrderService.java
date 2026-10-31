@@ -93,9 +93,19 @@ public class OrderService {
         return orderRepository.save(order);
     }
 
-    public List<Order> getAllOrders(String status){
-        if( status != null && !status.trim().isEmpty()){
+    public List<Order> getAllOrders(String customerId, String status){
+        boolean hasCustomer = customerId != null && !customerId.trim().isEmpty();
+        boolean hasStatus = status != null && !status.trim().isEmpty();
+
+        if(hasCustomer && hasStatus){
+            return orderRepository.findByCustomerIdAndStatus(customerId, status);
+        }
+        else if (hasCustomer) {
+            return  orderRepository.findByCustomerId(customerId);
+
+        } else if (hasStatus) {
             return orderRepository.findByStatus(status);
+            
         }
         return orderRepository.findAll();
     }
