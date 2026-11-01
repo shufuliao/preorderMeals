@@ -25,6 +25,9 @@ public class OrderService {
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new RuntimeException("product not found"));
 
+        if (LocalDateTime.now().isAfter(product.getOrderDeadline())){
+            throw new IllegalArgumentException("已超過該商品的預購結單時間！");
+        }
         if (product.getStock() < request.getQuantity() ||
             product.getPerCustomerLimit() < request.getQuantity()
         ){
