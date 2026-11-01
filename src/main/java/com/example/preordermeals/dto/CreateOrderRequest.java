@@ -16,4 +16,6 @@ public class CreateOrderRequest {
 
     @NotNull(message = "Customer ID 不可為空")
     private String customerId;
+
+    private String idempotencyKey;
 }

@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -22,6 +23,13 @@ public class OrderService {
 
     @Transactional
     public Order createOrder(CreateOrderRequest request){
+        if( request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()){
+            Optional<Order> existingOrder = orderRepository.findByIdempotencyKey(request.getIdempotencyKey());
+            if(existingOrder.isPresent()){
+                return existingOrder.get();
+            }
+        }
+
         Product product = productRepository.findById(request.getProductId())
                 .orElseThrow(() -> new RuntimeException("product not found"));
 
@@ -40,6 +48,7 @@ public class OrderService {
                 .pickupDate(product.getPickupDate())
                 .expiresAt(LocalDateTime.now().plusMinutes(15))
                 .total(product.getPrice() * request.getQuantity())
+                .idempotencyKey(request.getIdempotencyKey())
                 .build();
 
         OrderItem item = OrderItem.builder()
