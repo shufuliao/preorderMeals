@@ -7,6 +7,8 @@ import com.example.preordermeals.entity.Product;
 import com.example.preordermeals.repository.OrderRepository;
 import com.example.preordermeals.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -108,20 +110,20 @@ public class OrderService {
         return orderRepository.save(order);
     }
 
-    public List<Order> getAllOrders(String customerId, String status){
+    public Page<Order> getAllOrders(String customerId, String status, Pageable pageable){
         boolean hasCustomer = customerId != null && !customerId.trim().isEmpty();
         boolean hasStatus = status != null && !status.trim().isEmpty();
 
         if(hasCustomer && hasStatus){
-            return orderRepository.findByCustomerIdAndStatus(customerId, status);
+            return orderRepository.findByCustomerIdAndStatus(customerId, status, pageable);
         }
         else if (hasCustomer) {
-            return  orderRepository.findByCustomerId(customerId);
+            return  orderRepository.findByCustomerId(customerId, pageable);
 
         } else if (hasStatus) {
-            return orderRepository.findByStatus(status);
+            return orderRepository.findByStatus(status, pageable);
             
         }
-        return orderRepository.findAll();
+        return orderRepository.findAll(pageable);
     }
 }

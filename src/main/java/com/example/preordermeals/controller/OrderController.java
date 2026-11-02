@@ -5,6 +5,8 @@ import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -45,10 +47,11 @@ public class OrderController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Order>> getOrders(
+    public ResponseEntity<Page<Order>> getOrders(
             @RequestParam(required = false) String customerId,
-            @RequestParam(required = false) String status) {
-        List<Order> orders = orderService.getAllOrders(customerId, status);
+            @RequestParam(required = false) String status,
+            Pageable pageable) {
+        Page<Order> orders = orderService.getAllOrders(customerId, status, pageable);
         return ResponseEntity.ok(orders);
     }
 }
