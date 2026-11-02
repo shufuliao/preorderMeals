@@ -42,6 +42,9 @@ public class OrderService {
             throw new IllegalArgumentException("數量錯誤！");
         }
 
+        product.setStock(product.getStock() - request.getQuantity());
+        productRepository.save(product);
+
         Order order = Order.builder()
                 .customerId(request.getCustomerId())
                 .status("PENDING")
