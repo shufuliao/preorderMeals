@@ -1,0 +1,83 @@
+package com.example.preordermeals;
+
+import com.example.preordermeals.dto.CreateOrderRequest;
+import com.example.preordermeals.dto.OrderItemRequest;
+import com.example.preordermeals.entity.Order;
+import com.example.preordermeals.entity.Product;
+import com.example.preordermeals.repository.ProductRepository;
+import com.example.preordermeals.service.OrderService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+
+@SpringBootTest
+@Transactional
+public class OrderIntegrationTest {
+    @Autowired
+    private OrderService orderService;
+
+    @Autowired
+    private ProductRepository productRepository;
+
+    private Product testProduct;
+
+    @BeforeEach
+    void setUp(){
+        testProduct = Product.builder()
+                .name("測試便當")
+                .price(100)
+                .stock(10)
+                .perCustomerLimit(5)
+                .pickupDate(LocalDate.now().plusDays(1))
+                .orderDeadline(LocalDateTime.now().plusDays(1))
+                .build();
+        testProduct = productRepository.save(testProduct);
+    }
+
+    @Test
+    void shouldCreateOrderSuccessfullyAndDeductStock() {
+        OrderItemRequest itemReq = new OrderItemRequest();
+        itemReq.setProductId(testProduct.getId());
+        itemReq.setQuantity(2);
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setItems(List.of(itemReq));
+
+        Order order = orderService.createOrder(1L, request);
+
+        assertThat(order).isNotNull();
+        assertThat(order.getStatus()).isEqualTo("pending_payment");
+        assertThat(order.getTotal()).isEqualTo(200);
+
+        Product updatedProduct = productRepository.findById(testProduct.getId()).get();
+        assertThat(updatedProduct.getStock()).isEqualTo(8);
+    }
+
+    @Test
+    void shouldReturnSameOrderWhenIdempotencyKeyIsRepeated() {
+        OrderItemRequest itemReq = new OrderItemRequest();
+        itemReq.setProductId(testProduct.getId());
+        itemReq.setQuantity(1);
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setItems(List.of(itemReq));
+        request.setIdempotencyKey("test-key-123");
+
+        Order order1 = orderService.createOrder(1L, request);
+        Order order2 = orderService.createOrder(1L, request);
+
+        assertThat(order1.getId()).isEqualTo(order2.getId());
+
+        Product updatedProduct = productRepository.findById(testProduct.getId()).get();
+        assertThat(updatedProduct.getStock()).isEqualTo(9);
+    }
+}
