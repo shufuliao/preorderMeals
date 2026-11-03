@@ -20,11 +20,11 @@ public class OrderExpirationService {
     public void cancelExpiredOrders() {
         LocalDateTime now = LocalDateTime.now();
 
-        List<Order> expiredOrders = orderRepository.findByStatusAndExpiresAtBefore("PENDING", now);
+        List<Order> expiredOrders = orderRepository.findByStatusAndExpiresAtBefore("pending_payment", now);
 
         if( !expiredOrders.isEmpty()){
             for(Order order : expiredOrders){
-                order.setStatus("EXPIRED");
+                order.setStatus("expired");
             }
             orderRepository.saveAll(expiredOrders);
             System.out.println("已自動取消 " + expiredOrders.size() + " 筆過期訂單");

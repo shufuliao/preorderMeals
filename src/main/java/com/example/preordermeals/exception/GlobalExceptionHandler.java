@@ -7,45 +7,85 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
-    public ResponseEntity<Map<String, Object>> handleBadRequest(RuntimeException ex) {
-        Map<String, Object> body = Map.of(
-                "status", 400,
-                "error", ex.getMessage()
-        );
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
-    }
-
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, Object>> handleValidationExceptions(MethodArgumentNotValidException ex){
-        Map<String, String> errors = new HashMap<>();
-        ex.getBindingResult().getAllErrors().forEach(error->{
+    public ResponseEntity handleValidationExceptions(MethodArgumentNotValidException ex){
+        Map<String, String> details = new HashMap<>();
+        for(org.springframework.validation.ObjectError error : ex.getBindingResult().getAllErrors()){
             String fieldName = ((FieldError) error).getField();
             String errorMessage = error.getDefaultMessage();
-            errors.put(fieldName, errorMessage);
-        });
+            details.put(fieldName, errorMessage);
+        }
 
-        Map<String, Object> body = Map.of(
-                "status", 400,
-                "errors", errors
+        Map<String, Object> errorBody = Map.of(
+                "code", "VALIDATION_FAILED",
+                "message", "請求參數驗證失敗",
+                "details", details
         );
 
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
+                .body(Map.of("error", errorBody));
+    }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity handleIllegalArgumentException(IllegalArgumentException ex){
+        String message = ex.getMessage();
+        String code = "INVALID_REQUEST";
+
+        if(message != null) {
+            if (message.contains("庫存") || message.contains("數量錯誤")) {
+                code = "INSUFFICIENT_STOCK";
+            } else if (message.contains("結單時間") || message.contains("過期")) {
+                code = "ORDER_DEADLINE_PASSED";
+            } else if (message.contains("找不到") || message.contains("not found")) {
+                code = "NOT_FOUND";
+            } else if (message.contains("狀態") || message.contains("不合法")) {
+                code = "INVALID_STATE_TRANSITION";
+            } else if (message.contains("限購")) {
+                code = "PURCHASE_LIMIT_EXCEEDED";
+            }
+        }
+
+        Map<String, Object> errorBody = Map.of(
+                "code" , code,
+                "message", message != null ? message : "請求發生錯誤",
+                "details", Map.of()
+        );
+
+        HttpStatus status = HttpStatus.BAD_REQUEST;
+        if("NOT_FOUND".equals(code)){
+            status = HttpStatus.NOT_FOUND;
+        }
+        else if("INSUFFICIENT_STOCK".equals(code) || "PURCHASE_LIMIT_EXCEEDED".equals(code) || "INVALID_STATE_TRANSITION".equals(code)){
+            status = HttpStatus.CONFLICT;
+        }
+
+        return ResponseEntity.status(status).body(Map.of("error", errorBody));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity handleIllegalStateException(IllegalStateException ex){
+        Map<String, Object> errorBody = Map.of(
+                "code", "INVALID_STATE_TRANSITION",
+                "message", ex.getMessage(),
+                "details", Map.of()
+        );
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", errorBody));
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String, Object>> handleAllExceptions(Exception e) {
-        Map<String, Object> body = Map.of(
-                "status", 500,
-                "error", "Internal Server Error: " + e.getMessage()
+    public ResponseEntity handleAllExceptions(Exception e){
+        Map<String, Object> errorBody = Map.of(
+                "code", "INTERNAL_SERVER_ERROR",
+                "message", "伺服器內部錯誤: " + e.getMessage(),
+                "details", Map.of()
         );
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
+
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", errorBody));
     }
 }

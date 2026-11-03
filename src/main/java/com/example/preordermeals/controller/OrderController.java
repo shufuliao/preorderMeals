@@ -3,14 +3,13 @@ package com.example.preordermeals.controller;
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.service.OrderService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/orders")
@@ -19,8 +18,14 @@ public class OrderController {
     private final OrderService orderService;
 
     @PostMapping
-    public ResponseEntity<Order> createOrder(@Valid @RequestBody CreateOrderRequest request) {
-        Order savedOrder = orderService.createOrder(request);
+    public ResponseEntity<Order> createOrder(
+            HttpServletRequest request,
+            @Valid @RequestBody CreateOrderRequest createOrderRequest
+    ) {
+        // 從 AuthInterceptor 驗證後注入的 Request 屬性中取得客戶 ID
+        Long customerId = (Long) request.getAttribute("currentCustomerId");
+
+        Order savedOrder = orderService.createOrder(customerId, createOrderRequest);
 
         return ResponseEntity.ok(savedOrder);
     }

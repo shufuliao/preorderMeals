@@ -1,6 +1,7 @@
 package com.example.preordermeals.service;
 
 import com.example.preordermeals.dto.CreateOrderRequest;
+import com.example.preordermeals.dto.OrderItemRequest;
 import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.entity.OrderItem;
 import com.example.preordermeals.entity.Product;
@@ -24,61 +25,74 @@ public class OrderService {
     private final ProductRepository productRepository;
 
     @Transactional
-    public Order createOrder(CreateOrderRequest request){
-        if( request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()){
+    public Order createOrder(Long customerId, CreateOrderRequest request) {
+        if (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()) {
             Optional<Order> existingOrder = orderRepository.findByIdempotencyKey(request.getIdempotencyKey());
-            if(existingOrder.isPresent()){
+            if (existingOrder.isPresent()) {
                 return existingOrder.get();
             }
         }
 
-        Product product = productRepository.findById(request.getProductId())
-                .orElseThrow(() -> new RuntimeException("product not found"));
-
-        if (LocalDateTime.now().isAfter(product.getOrderDeadline())){
-            throw new IllegalArgumentException("已超過該商品的預購結單時間！");
-        }
-        if (product.getStock() < request.getQuantity() ||
-            product.getPerCustomerLimit() < request.getQuantity()
-        ){
-            throw new IllegalArgumentException("數量錯誤！");
-        }
-
-        product.setStock(product.getStock() - request.getQuantity());
-        productRepository.save(product);
-
         Order order = Order.builder()
-                .customerId(request.getCustomerId())
-                .status("PENDING")
-                .pickupDate(product.getPickupDate())
+                .customerId(String.valueOf(customerId))
+                .status("pending_payment")
                 .expiresAt(LocalDateTime.now().plusMinutes(15))
-                .total(product.getPrice() * request.getQuantity())
                 .idempotencyKey(request.getIdempotencyKey())
                 .build();
 
-        OrderItem item = OrderItem.builder()
-                .order(order)
-                .product(product)
-                .quantity(request.getQuantity())
-                .unitPrice(product.getPrice())
-                .lineTotal(product.getPrice() * request.getQuantity())
-                .build();
+        int total = 0;
+        java.time.LocalDate earliestPickupDate = null;
 
-        order.getItems().add(item);
+        for (OrderItemRequest itemReq : request.getItems()) {
+            Product product = productRepository.findById(itemReq.getProductId())
+                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + itemReq.getProductId()));
+
+            if (LocalDateTime.now().isAfter(product.getOrderDeadline())) {
+                throw new IllegalArgumentException("已超過商品 [" + product.getName() + "] 的預購結單時間！");
+            }
+            if (product.getStock() < itemReq.getQuantity() ||
+                    product.getPerCustomerLimit() < itemReq.getQuantity()) {
+                throw new IllegalArgumentException("商品 [" + product.getName() + "] 庫存不足或超過每人限購數量！");
+            }
+
+            product.setStock(product.getStock() - itemReq.getQuantity());
+            productRepository.save(product);
+
+            int lineTotal = product.getPrice() * itemReq.getQuantity();
+            total += lineTotal;
+
+            if (earliestPickupDate == null) {
+                earliestPickupDate = product.getPickupDate();
+            }
+
+            OrderItem orderItem = OrderItem.builder()
+                    .order(order)
+                    .product(product)
+                    .quantity(itemReq.getQuantity())
+                    .unitPrice(product.getPrice())
+                    .lineTotal(lineTotal)
+                    .build();
+
+            order.getItems().add(orderItem);
+        }
+
+        order.setTotal(total);
+        order.setPickupDate(earliestPickupDate);
 
         return orderRepository.save(order);
     }
 
-    public Order getOrderById(Long orderId){
+    public Order getOrderById(Long orderId) {
         return orderRepository.findById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("找不到該筆訂單，ID:" + orderId));
     }
 
-    private static final Set<String> ALLOWED_STATUS = Set.of("PENDING", "PAID", "CANCELLED", "COMPLETED");
+    // 補齊規格要求的所有合法狀態：pending_payment, paid, cancelled, completed, expired
+    private static final Set<String> ALLOWED_STATUS = Set.of("pending_payment", "paid", "cancelled", "completed", "expired");
 
     @Transactional
-    public Order updateOrderStatus(Long id, String status){
-        if (!ALLOWED_STATUS.contains(status)){
+    public Order updateOrderStatus(Long id, String status) {
+        if (!ALLOWED_STATUS.contains(status)) {
             throw new IllegalArgumentException("不合法的訂單狀態: " + status);
         }
 
@@ -87,22 +101,22 @@ public class OrderService {
         return orderRepository.save(order);
     }
 
-    public List<Order> getAllOrders(){
+    public List<Order> getAllOrders() {
         return orderRepository.findAll();
     }
 
-    public Order cancelOrder(Long orderId){
+    public Order cancelOrder(Long orderId) {
         Order order = getOrderById(orderId);
 
-        if( "CANCELLED".equals(order.getStatus())){
+        if ("cancelled".equals(order.getStatus())) {
             throw new IllegalStateException("該訂單已經是取消狀態");
-        } else if ("COMPLETED".equals(order.getStatus())) {
+        } else if ("completed".equals(order.getStatus())) {
             throw new IllegalStateException("已完成的訂單無法取消");
         }
 
-        order.setStatus("CANCELLED");
+        order.setStatus("cancelled");
 
-        for(OrderItem item : order.getItems()){
+        for (OrderItem item : order.getItems()) {
             Product product = item.getProduct();
             product.setStock(product.getStock() + item.getQuantity());
         }
@@ -110,19 +124,16 @@ public class OrderService {
         return orderRepository.save(order);
     }
 
-    public Page<Order> getAllOrders(String customerId, String status, Pageable pageable){
+    public Page<Order> getAllOrders(String customerId, String status, Pageable pageable) {
         boolean hasCustomer = customerId != null && !customerId.trim().isEmpty();
         boolean hasStatus = status != null && !status.trim().isEmpty();
 
-        if(hasCustomer && hasStatus){
+        if (hasCustomer && hasStatus) {
             return orderRepository.findByCustomerIdAndStatus(customerId, status, pageable);
-        }
-        else if (hasCustomer) {
-            return  orderRepository.findByCustomerId(customerId, pageable);
-
+        } else if (hasCustomer) {
+            return orderRepository.findByCustomerId(customerId, pageable);
         } else if (hasStatus) {
             return orderRepository.findByStatus(status, pageable);
-            
         }
         return orderRepository.findAll(pageable);
     }
