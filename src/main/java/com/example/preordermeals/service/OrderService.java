@@ -44,7 +44,7 @@ public class OrderService {
         java.time.LocalDate earliestPickupDate = null;
 
         for (OrderItemRequest itemReq : request.getItems()) {
-            Product product = productRepository.findById(itemReq.getProductId())
+            Product product = productRepository.findByIdWithLock(itemReq.getProductId())
                     .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + itemReq.getProductId()));
 
             if (LocalDateTime.now().isAfter(product.getOrderDeadline())) {

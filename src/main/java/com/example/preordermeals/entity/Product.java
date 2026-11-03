@@ -45,4 +45,7 @@ public class Product {
 
     @Column(name = "per_customer_limit")
     private Integer perCustomerLimit;
+
+    @Version
+    private Long version;
 }
