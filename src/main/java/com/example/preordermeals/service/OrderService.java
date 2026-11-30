@@ -101,6 +101,18 @@ public class OrderService {
         return orderRepository.save(order);
     }
 
+    @Transactional
+    public Order completeOrder(Long orderId){
+        Order order = getOrderById(orderId);
+
+        if(!"paid".equals(order.getStatus())){
+            throw new IllegalStateException( "只有已付款（paid）的訂單才能標記為已完成，目前狀態: " + order.getStatus());
+        }
+
+        order.setStatus("completed");
+        return orderRepository.save(order);
+    }
+
     public List<Order> getAllOrders() {
         return orderRepository.findAll();
     }
