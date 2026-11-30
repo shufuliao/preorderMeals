@@ -31,7 +31,7 @@ public class Product {
     private Integer price;
 
     @NotNull(message = "取餐日不得為空")
-    @Column(name = "pick_date", nullable = false)
+    @Column(name = "pickup_date", nullable = false)
     private LocalDate pickupDate;
 
     @NotNull(message = "下單截止時間不得為空")

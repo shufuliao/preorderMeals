@@ -21,7 +21,7 @@ public class DataInitializer implements CommandLineRunner {
         }
 
         Product p1 = Product.builder()
-                .name("apanese Bento Box")
+                .name("Japanese Bento Box")
                 .price(150)
                 .pickupDate(LocalDate.now().plusDays(1))
                 .orderDeadline(LocalDateTime.now().plusHours(12))
