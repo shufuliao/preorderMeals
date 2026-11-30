@@ -1,0 +1,45 @@
+services:
+  db:
+    image: mysql:8.4
+    container_name: preorder-meals-db
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Taipei
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: preorder_meals
+      MYSQL_USER: app_user
+      MYSQL_PASSWORD: app_password
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot_password"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: preorder-meals-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Taipei
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/preorder_meals?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Taipei&characterEncoding=utf8
+      SPRING_DATASOURCE_USERNAME: app_user
+      SPRING_DATASOURCE_PASSWORD: app_password
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+    ports:
+      - "8080:8080"
+
+volumes:
+  mysql_data:
