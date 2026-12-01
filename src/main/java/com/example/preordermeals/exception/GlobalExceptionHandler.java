@@ -6,6 +6,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -29,6 +30,21 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
                 .body(Map.of("error", errorBody));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity handleResponseStatusException(ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        String code = status.name();
+        String message = ex.getReason() != null ? ex.getReason() : status.getReasonPhrase();
+
+        Map<String, Object> errorBody = Map.of(
+                "code", code,
+                "message", message,
+                "details", Map.of()
+        );
+
+        return ResponseEntity.status(status).body(Map.of("error", errorBody));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

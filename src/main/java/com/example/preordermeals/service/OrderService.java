@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -23,6 +24,16 @@ import java.util.Set;
 public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
+    // 補齊規格要求的所有合法狀態：pending_payment, paid, cancelled, completed, expired
+    private static final Set<String> ALLOWED_STATUS = Set.of("pending_payment", "paid", "cancelled", "completed", "expired");
+
+    private static final Map<String, Set<String>> ALLOWED_TRANSITIONS = Map.of(
+            "pending_payment", Set.of("paid", "cancelled", "expired"),
+            "paid", Set.of("completed", "cancelled"),
+            "cancelled", Set.of(),
+            "completed", Set.of(),
+            "expired", Set.of()
+    );
 
     @Transactional
     public Order createOrder(Long customerId, CreateOrderRequest request) {
@@ -87,9 +98,6 @@ public class OrderService {
                 .orElseThrow(() -> new IllegalArgumentException("找不到該筆訂單，ID:" + orderId));
     }
 
-    // 補齊規格要求的所有合法狀態：pending_payment, paid, cancelled, completed, expired
-    private static final Set<String> ALLOWED_STATUS = Set.of("pending_payment", "paid", "cancelled", "completed", "expired");
-
     @Transactional
     public Order updateOrderStatus(Long id, String status) {
         if (!ALLOWED_STATUS.contains(status)) {
@@ -97,6 +105,17 @@ public class OrderService {
         }
 
         Order order = getOrderById(id);
+        String currentStatus = order.getStatus();
+
+        if(currentStatus.equals(status)) {
+            return order;
+        }
+
+        Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
+        if( !allowedNext.contains(status)){
+            throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> " + status);
+        }
+
         order.setStatus(status);
         return orderRepository.save(order);
     }
@@ -117,6 +136,7 @@ public class OrderService {
         return orderRepository.findAll();
     }
 
+    @Transactional
     public Order cancelOrder(Long orderId) {
         Order order = getOrderById(orderId);
 
@@ -124,13 +144,17 @@ public class OrderService {
             throw new IllegalStateException("該訂單已經是取消狀態");
         } else if ("completed".equals(order.getStatus())) {
             throw new IllegalStateException("已完成的訂單無法取消");
+        } else if ("expired".equals(order.getStatus())){
+            throw new IllegalStateException("已過期的訂單無法取消");
         }
 
         order.setStatus("cancelled");
 
-        for (OrderItem item : order.getItems()) {
-            Product product = item.getProduct();
+        for(OrderItem item : order.getItems()){
+            Product product = productRepository.findByIdWithLock(item.getProduct().getId())
+                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + item.getProduct().getId()));
             product.setStock(product.getStock() + item.getQuantity());
+            productRepository.save(product);
         }
 
         return orderRepository.save(order);
