@@ -2,10 +2,12 @@ package com.example.preordermeals.service;
 
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.CreateProductRequest;
+import com.example.preordermeals.dto.UpdateProductRequest;
 import com.example.preordermeals.entity.Product;
 import com.example.preordermeals.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -32,6 +34,36 @@ public class ProductService {
                 .stock(request.getStock())
                 .perCustomerLimit(request.getPerCustomerLimit())
                 .build();
+
+        return productRepository.save(product);
+    }
+
+    @Transactional
+    public Product updateProduct(Long id, UpdateProductRequest request){
+        Product product = productRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID:" + id));
+
+        if(request.getName() != null){
+            if(request.getName().isBlank()){
+                throw new IllegalArgumentException("產品名稱不可為空白");
+            }
+            product.setName(request.getName().trim());
+        }
+        if (request.getPrice() != null){
+            product.setPrice(request.getPrice());
+        }
+        if (request.getPickupDate() != null){
+            product.setPickupDate(request.getPickupDate());
+        }
+        if (request.getOrderDeadline() != null){
+            product.setOrderDeadline(request.getOrderDeadline());
+        }
+        if (request.getStock() != null){
+            product.setStock(request.getStock());
+        }
+        if (request.getPerCustomerLimit() != null){
+            product.setPerCustomerLimit(request.getPerCustomerLimit());
+        }
 
         return productRepository.save(product);
     }
