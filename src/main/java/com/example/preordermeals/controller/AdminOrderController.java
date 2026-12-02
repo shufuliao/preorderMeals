@@ -49,7 +49,11 @@ public class AdminOrderController {
             ) {
         validateAdminToken(adminToken);
         String status = body != null ? body.get("status") : null;
-        return ResponseEntity.ok(orderService.updateOrderStatus(id, status));
+        if( status == null || status.isBlank()){
+            throw new IllegalArgumentException("狀態不可為空");
+        }
+
+        return ResponseEntity.ok(orderService.updateOrderStatus(id, status.trim()));
     }
 
     @PostMapping("/{id}/complete")

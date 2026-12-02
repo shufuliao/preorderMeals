@@ -95,4 +95,21 @@ class AdminOrderIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("INVALID_STATE_TRANSITION"));
     }
+
+    void updateOrderStatusMissingStatusShouldReturn400() throws Exception {
+        Order saved = orderRepository.save(Order.builder()
+                .customerId("cust-004")
+                .status("pending_payment")
+                .total(150)
+                .pickupDate(LocalDate.now().plusDays(1))
+                .expiresAt(LocalDateTime.now().plusMinutes(15))
+                .build());
+
+        mockMvc.perform(patch("/admin/orders/" + saved.getId() + "/status")
+                        .header("X-Admin-Token", "admin-secret")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
 }
