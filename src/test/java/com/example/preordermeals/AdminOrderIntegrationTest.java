@@ -6,8 +6,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 
 import java.time.LocalDate;
@@ -54,6 +56,42 @@ class AdminOrderIntegrationTest {
 
         mockMvc.perform(post("/admin/orders/" + saved.getId() + "/complete")
                         .header("X-Admin-Token", "admin-secret"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("INVALID_STATE_TRANSITION"));
+    }
+
+    @Test
+    void updateOrderStatusValidShouldReturn200() throws Exception {
+        Order saved = orderRepository.save(Order.builder()
+                .customerId("cust-002")
+                .status("pending_payment")
+                .total(150)
+                .pickupDate(LocalDate.now().plusDays(1))
+                .expiresAt(LocalDateTime.now().plusMinutes(15))
+                .build());
+
+        mockMvc.perform(patch("/admin/orders/" + saved.getId() + "/status")
+                    .header("X-Admin-Token", "admin-secret")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"status\": \"paid\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("paid"));
+    }
+
+    @Test
+    void updateOrderStatusInvalidTransitionShouldReturn409() throws Exception {
+        Order saved = orderRepository.save(Order.builder()
+                .customerId("cust-003")
+                .status("completed")
+                .total(150)
+                .pickupDate(LocalDate.now().plusDays(1))
+                .expiresAt(LocalDateTime.now().plusMinutes(15))
+                .build());
+
+        mockMvc.perform(patch("/admin/orders/" + saved.getId() + "/status")
+                        .header("X-Admin-Token", "admin-secret")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\": \"paid\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("INVALID_STATE_TRANSITION"));
     }
