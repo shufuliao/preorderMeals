@@ -40,7 +40,7 @@ public class ProductService {
 
     @Transactional
     public Product updateProduct(Long id, UpdateProductRequest request){
-        Product product = productRepository.findById(id)
+        Product product = productRepository.findByIdWithLock(id)
                 .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID:" + id));
 
         if(request.getName() != null){

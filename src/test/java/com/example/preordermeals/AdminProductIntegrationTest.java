@@ -51,4 +51,16 @@ class AdminProductIntegrationTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
     }
+
+    @Test
+    void patchProductWithValidTokenShouldUpdatePartialFields() throws Exception{
+        mockMvc.perform(patch("/admin/products/1")
+                    .header("X-Admin-Token", "admin-secret")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"price\": 185, \"stock\": 50}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.price").value(185))
+                .andExpect(jsonPath("$.stock").value(50))
+                .andExpect(jsonPath("$.name").isNotEmpty());
+    }
 }
