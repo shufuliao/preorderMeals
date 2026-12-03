@@ -4,6 +4,10 @@ import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -28,17 +32,18 @@ public class AdminOrderController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Order>> getOrders(
+    public ResponseEntity<Page<Order>> getOrders(
             @RequestHeader(value = "X-Admin-Token", required = false) String adminToken,
-            @RequestParam(value = "status", required = false) String status
-    ) {
+            @RequestParam(value = "customerId", required = false) String customerId,
+            @RequestParam(value = "status", required = false) String status,
+            @PageableDefault(size = 20, sort = "id", direction = Sort.Direction.DESC)Pageable pageable
+            ) {
         validateAdminToken(adminToken);
-        List<Order> orders = ( status == null || status.isBlank())
-                ? orderService.getAllOrders()
-                : orderService.getAllOrders().stream()
-                .filter(order -> status.equals(order.getStatus()))
-                .toList();
-        return ResponseEntity.ok(orders);
+        String normalizedCustomerId = (customerId != null && !customerId.isBlank()) ? customerId.trim() : null;
+        String normalizedStatus = (status!=null && !status.isBlank()) ? status.trim() : null;
+        return ResponseEntity.ok(
+                orderService.getAllOrders(normalizedCustomerId, normalizedStatus, pageable)
+        );
     }
 
     @PatchMapping("/{id}/status")
@@ -74,5 +79,14 @@ public class AdminOrderController {
     ) {
         validateAdminToken(adminToken);
         return ResponseEntity.ok(orderService.cancelOrder(id));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<Order> getOrderById(
+            @RequestHeader(value = "X-Admin-Token", required = false) String adminToken,
+            @PathVariable("id") Long id
+    ) {
+        validateAdminToken(adminToken);
+        return ResponseEntity.ok(orderService.getOrderById(id));
     }
 }
