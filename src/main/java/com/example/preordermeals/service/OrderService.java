@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -23,7 +24,7 @@ import java.util.Set;
 public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
-    // 補齊規格要求的所有合法狀態：pending_payment, paid, cancelled, completed, expired
+
     private static final Set<String> ALLOWED_STATUS = Set.of("pending_payment", "paid", "cancelled", "completed", "expired");
 
     private static final Map<String, Set<String>> ALLOWED_TRANSITIONS = Map.of(
@@ -99,60 +100,24 @@ public class OrderService {
 
     @Transactional
     public Order updateOrderStatus(Long id, String status) {
-        if (!ALLOWED_STATUS.contains(status)) {
+        if( !ALLOWED_STATUS.contains(status)) {
             throw new IllegalArgumentException("不合法的訂單狀態: " + status);
         }
 
         Order order = getOrderById(id);
-        String currentStatus = order.getStatus();
-
-        if(currentStatus.equals(status)) {
-            return order;
-        }
-
-        Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
-        if( !allowedNext.contains(status)){
-            throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> " + status);
-        }
-
-        order.setStatus(status);
-        return orderRepository.save(order);
+        return transitionStatus(order, status);
     }
 
     @Transactional
     public Order completeOrder(Long orderId){
         Order order = getOrderById(orderId);
-
-        if(!"paid".equals(order.getStatus())){
-            throw new IllegalStateException( "只有已付款（paid）的訂單才能標記為已完成，目前狀態: " + order.getStatus());
-        }
-
-        order.setStatus("completed");
-        return orderRepository.save(order);
+        return transitionStatus(order, "completed");
     }
 
     @Transactional
     public Order cancelOrder(Long orderId) {
         Order order = getOrderById(orderId);
-
-        if ("cancelled".equals(order.getStatus())) {
-            throw new IllegalStateException("該訂單已經是取消狀態");
-        } else if ("completed".equals(order.getStatus())) {
-            throw new IllegalStateException("已完成的訂單無法取消");
-        } else if ("expired".equals(order.getStatus())){
-            throw new IllegalStateException("已過期的訂單無法取消");
-        }
-
-        order.setStatus("cancelled");
-
-        for(OrderItem item : order.getItems()){
-            Product product = productRepository.findByIdWithLock(item.getProduct().getId())
-                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + item.getProduct().getId()));
-            product.setStock(product.getStock() + item.getQuantity());
-            productRepository.save(product);
-        }
-
-        return orderRepository.save(order);
+        return transitionStatus(order, "cancelled");
     }
 
     public Page<Order> getAllOrders(String customerId, String status, Pageable pageable) {
@@ -167,5 +132,58 @@ public class OrderService {
             return orderRepository.findByStatus(status, pageable);
         }
         return orderRepository.findAll(pageable);
+    }
+
+    @Transactional
+    public Order payOrder(Long orderId){
+        Order order = getOrderById(orderId);
+
+        if( !"pending_payment".equals(order.getStatus())){
+            throw new IllegalStateException("只有待付款（pending_payment）的訂單才能付款，目前狀態: " + order.getStatus());
+        }
+
+        if ( LocalDateTime.now().isAfter(order.getExpiresAt())){
+            expireOrderInNewTransaction(orderId);
+            throw new IllegalStateException("訂單已超過付款期限（expiresAt），已自動轉為已過期（expired）並回補庫存");
+        }
+
+        return transitionStatus(order, "paid");
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void expireOrderInNewTransaction(Long orderId){
+        Order order = getOrderById(orderId);
+        if( "pending_payment".equals(order.getStatus())) {
+            transitionStatus(order, "expired");
+        }
+    }
+
+    private Order transitionStatus(Order order, String targetStatus) {
+        String currentStatus = order.getStatus();
+
+        if(currentStatus.equals(targetStatus)) {
+            return order;
+        }
+
+        Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
+        if( !allowedNext.contains(targetStatus)) {
+            throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> " + targetStatus);
+        }
+
+        if( "cancelled".equals(targetStatus) || "expired".equals(targetStatus)){
+            restoreStock(order);
+        }
+
+        order.setStatus(targetStatus);
+        return orderRepository.save(order);
+    }
+
+    private void restoreStock(Order order){
+        for( OrderItem item : order.getItems()) {
+            Product product = productRepository.findByIdWithLock(item.getProduct().getId())
+                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + item.getProduct().getId()));
+            product.setStock(product.getStock() + item.getQuantity());
+            productRepository.save(product);
+        }
     }
 }

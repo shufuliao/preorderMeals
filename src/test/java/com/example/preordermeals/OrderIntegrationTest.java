@@ -4,6 +4,7 @@ import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.OrderItemRequest;
 import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.entity.Product;
+import com.example.preordermeals.repository.OrderRepository;
 import com.example.preordermeals.repository.ProductRepository;
 import com.example.preordermeals.service.OrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,13 +12,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
-import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static org.hamcrest.MatcherAssert.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @Transactional
@@ -26,12 +27,15 @@ public class OrderIntegrationTest {
     private OrderService orderService;
 
     @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
     private ProductRepository productRepository;
 
     private Product testProduct;
 
     @BeforeEach
-    void setUp(){
+    void setUp() {
         testProduct = Product.builder()
                 .name("測試便當")
                 .price(100)
@@ -43,22 +47,26 @@ public class OrderIntegrationTest {
         testProduct = productRepository.save(testProduct);
     }
 
-    @Test
-    void shouldCreateOrderSuccessfullyAndDeductStock() {
+    private Order createSampleOrder(int quantity) {
         OrderItemRequest itemReq = new OrderItemRequest();
         itemReq.setProductId(testProduct.getId());
-        itemReq.setQuantity(2);
+        itemReq.setQuantity(quantity);
 
         CreateOrderRequest request = new CreateOrderRequest();
         request.setItems(List.of(itemReq));
 
-        Order order = orderService.createOrder(1L, request);
+        return orderService.createOrder(1L, request);
+    }
+
+    @Test
+    void shouldCreateOrderSuccessfullyAndDeductStock() {
+        Order order = createSampleOrder(2);
 
         assertThat(order).isNotNull();
         assertThat(order.getStatus()).isEqualTo("pending_payment");
         assertThat(order.getTotal()).isEqualTo(200);
 
-        Product updatedProduct = productRepository.findById(testProduct.getId()).get();
+        Product updatedProduct = productRepository.findById(testProduct.getId()).orElseThrow();
         assertThat(updatedProduct.getStock()).isEqualTo(8);
     }
 
@@ -77,7 +85,61 @@ public class OrderIntegrationTest {
 
         assertThat(order1.getId()).isEqualTo(order2.getId());
 
-        Product updatedProduct = productRepository.findById(testProduct.getId()).get();
+        Product updatedProduct = productRepository.findById(testProduct.getId()).orElseThrow();
         assertThat(updatedProduct.getStock()).isEqualTo(9);
+    }
+
+    @Test
+    void shouldPayOrderSuccessfullyWhenPendingAndNotExpired() {
+        Order order = createSampleOrder(2);
+
+        Order paidOrder = orderService.payOrder(order.getId());
+
+        assertThat(paidOrder.getStatus()).isEqualTo("paid");
+    }
+
+    @Test
+    void shouldRejectPaymentWhenOrderAlreadyPaid() {
+        Order order = createSampleOrder(2);
+        orderService.payOrder(order.getId());
+
+        assertThatThrownBy(() -> orderService.payOrder(order.getId()))
+                .isInstanceOf(IllegalStateException.class);
+
+        Order latestOrder = orderRepository.findById(order.getId()).orElseThrow();
+        assertThat(latestOrder.getStatus()).isEqualTo("paid");
+    }
+
+    @Test
+    void shouldExpireOrderAndRestoreStockWhenPayingAfterExpiresAt() {
+        Order order = createSampleOrder(3); // 初始庫存 10，扣 3 後剩 7
+        order.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        orderRepository.saveAndFlush(order);
+
+        assertThatThrownBy(() -> orderService.payOrder(order.getId()))
+                .isInstanceOf(IllegalStateException.class);
+
+        Order latestOrder = orderRepository.findById(order.getId()).orElseThrow();
+        Product latestProduct = productRepository.findById(testProduct.getId()).orElseThrow();
+
+        assertThat(latestOrder.getStatus()).isEqualTo("expired");
+        assertThat(latestProduct.getStock()).isEqualTo(10);
+    }
+
+    @Test
+    void shouldRejectCancelWhenOrderAlreadyExpiredAndNotRestoreStockTwice() {
+        Order order = createSampleOrder(3); // 扣 3 後剩 7
+        order.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        orderRepository.saveAndFlush(order);
+
+        assertThatThrownBy(() -> orderService.payOrder(order.getId()))
+                .isInstanceOf(IllegalStateException.class);
+        // 逾時已回補 3，目前庫存應為 10
+
+        assertThatThrownBy(() -> orderService.cancelOrder(order.getId()))
+                .isInstanceOf(IllegalStateException.class);
+
+        Product latestProduct = productRepository.findById(testProduct.getId()).orElseThrow();
+        assertThat(latestProduct.getStock()).isEqualTo(10);
     }
 }
