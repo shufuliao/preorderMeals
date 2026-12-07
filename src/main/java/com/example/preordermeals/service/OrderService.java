@@ -2,9 +2,11 @@ package com.example.preordermeals.service;
 
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.OrderItemRequest;
+import com.example.preordermeals.entity.CustomerProductQuota;
 import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.entity.OrderItem;
 import com.example.preordermeals.entity.Product;
+import com.example.preordermeals.repository.CustomerProductQuotaRepository;
 import com.example.preordermeals.repository.OrderRepository;
 import com.example.preordermeals.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
@@ -24,6 +27,7 @@ import java.util.Set;
 public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
+    private final CustomerProductQuotaRepository quotaRepository;
 
     private static final Set<String> ALLOWED_STATUS = Set.of("pending_payment", "paid", "cancelled", "completed", "expired");
 
@@ -44,15 +48,17 @@ public class OrderService {
             }
         }
 
+        String customerIdStr = String.valueOf(customerId);
+
         Order order = Order.builder()
-                .customerId(String.valueOf(customerId))
+                .customerId(customerIdStr)
                 .status("pending_payment")
                 .expiresAt(LocalDateTime.now().plusMinutes(15))
                 .idempotencyKey(request.getIdempotencyKey())
                 .build();
 
         int total = 0;
-        java.time.LocalDate earliestPickupDate = null;
+        LocalDate earliestPickupDate = null;
 
         for (OrderItemRequest itemReq : request.getItems()) {
             Product product = productRepository.findByIdWithLock(itemReq.getProductId())
@@ -61,13 +67,35 @@ public class OrderService {
             if (LocalDateTime.now().isAfter(product.getOrderDeadline())) {
                 throw new IllegalArgumentException("已超過商品 [" + product.getName() + "] 的預購結單時間！");
             }
-            if (product.getStock() < itemReq.getQuantity() ||
-                    product.getPerCustomerLimit() < itemReq.getQuantity()) {
-                throw new IllegalArgumentException("商品 [" + product.getName() + "] 庫存不足或超過每人限購數量！");
+            if (product.getStock() < itemReq.getQuantity()) {
+                throw new IllegalArgumentException("商品 [" + product.getName() + "] 庫存不足！");
+            }
+
+            CustomerProductQuota quota = null;
+            if (product.getPerCustomerLimit() != null) {
+                quota = quotaRepository.findByCustomerIdAndProductIdWithLock(customerIdStr, product.getId())
+                        .orElseGet(() -> CustomerProductQuota.builder()
+                                .customerId(customerIdStr)
+                                .productId(product.getId())
+                                .purchasedQuantity(0)
+                                .build());
+
+                int nextPurchasedQty = quota.getPurchasedQuantity() + itemReq.getQuantity();
+                if (nextPurchasedQty > product.getPerCustomerLimit()) {
+                    throw new IllegalArgumentException(
+                            "商品 [" + product.getName() + "] 超過每人累計限購數量（已購 "
+                                    + quota.getPurchasedQuantity() + "，限購 " + product.getPerCustomerLimit() + "）！"
+                    );
+                }
             }
 
             product.setStock(product.getStock() - itemReq.getQuantity());
             productRepository.save(product);
+
+            if (quota != null) {
+                quota.setPurchasedQuantity(quota.getPurchasedQuantity() + itemReq.getQuantity());
+                quotaRepository.save(quota);
+            }
 
             int lineTotal = product.getPrice() * itemReq.getQuantity();
             total += lineTotal;
@@ -100,7 +128,7 @@ public class OrderService {
 
     @Transactional
     public Order updateOrderStatus(Long id, String status) {
-        if( !ALLOWED_STATUS.contains(status)) {
+        if (!ALLOWED_STATUS.contains(status)) {
             throw new IllegalArgumentException("不合法的訂單狀態: " + status);
         }
 
@@ -109,7 +137,7 @@ public class OrderService {
     }
 
     @Transactional
-    public Order completeOrder(Long orderId){
+    public Order completeOrder(Long orderId) {
         Order order = getOrderById(orderId);
         return transitionStatus(order, "completed");
     }
@@ -135,14 +163,14 @@ public class OrderService {
     }
 
     @Transactional
-    public Order payOrder(Long orderId){
+    public Order payOrder(Long orderId) {
         Order order = getOrderById(orderId);
 
-        if( !"pending_payment".equals(order.getStatus())){
+        if (!"pending_payment".equals(order.getStatus())) {
             throw new IllegalStateException("只有待付款（pending_payment）的訂單才能付款，目前狀態: " + order.getStatus());
         }
 
-        if ( LocalDateTime.now().isAfter(order.getExpiresAt())){
+        if (LocalDateTime.now().isAfter(order.getExpiresAt())) {
             expireOrderInNewTransaction(orderId);
             throw new IllegalStateException("訂單已超過付款期限（expiresAt），已自動轉為已過期（expired）並回補庫存");
         }
@@ -151,9 +179,9 @@ public class OrderService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void expireOrderInNewTransaction(Long orderId){
+    public void expireOrderInNewTransaction(Long orderId) {
         Order order = getOrderById(orderId);
-        if( "pending_payment".equals(order.getStatus())) {
+        if ("pending_payment".equals(order.getStatus())) {
             transitionStatus(order, "expired");
         }
     }
@@ -161,16 +189,16 @@ public class OrderService {
     private Order transitionStatus(Order order, String targetStatus) {
         String currentStatus = order.getStatus();
 
-        if(currentStatus.equals(targetStatus)) {
+        if (currentStatus.equals(targetStatus)) {
             return order;
         }
 
         Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
-        if( !allowedNext.contains(targetStatus)) {
+        if (!allowedNext.contains(targetStatus)) {
             throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> " + targetStatus);
         }
 
-        if( "cancelled".equals(targetStatus) || "expired".equals(targetStatus)){
+        if ("cancelled".equals(targetStatus) || "expired".equals(targetStatus)) {
             restoreStock(order);
         }
 
@@ -178,12 +206,20 @@ public class OrderService {
         return orderRepository.save(order);
     }
 
-    private void restoreStock(Order order){
-        for( OrderItem item : order.getItems()) {
-            Product product = productRepository.findByIdWithLock(item.getProduct().getId())
-                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + item.getProduct().getId()));
+    private void restoreStock(Order order) {
+        for (OrderItem item : order.getItems()) {
+            Long productId = item.getProduct().getId();
+            Product product = productRepository.findByIdWithLock(productId)
+                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + productId));
             product.setStock(product.getStock() + item.getQuantity());
             productRepository.save(product);
+
+            quotaRepository.findByCustomerIdAndProductIdWithLock(order.getCustomerId(), productId)
+                    .ifPresent(quota -> {
+                        int updatedQty = Math.max(0, quota.getPurchasedQuantity() - item.getQuantity());
+                        quota.setPurchasedQuantity(updatedQty);
+                        quotaRepository.save(quota);
+                    });
         }
     }
 }
