@@ -274,4 +274,75 @@ class OrderServiceTest {
         assertEquals("expired", expiredOrder.getStatus());
         verify(orderRepository).save(expiredOrder);
     }
+
+    @Test
+    void adminMarkPaidShouldUpdateStatusToPaidAndSaveLogWithStatus2() {
+        Product product = Product.builder().id(10L).name("測試便當").price(120).build();
+        Order order = Order.builder()
+                .id(1L)
+                .customerId("1001")
+                .status("pending_payment")
+                .build();
+        OrderItem item = OrderItem.builder()
+                .order(order)
+                .product(product)
+                .quantity(2)
+                .unitPrice(120)
+                .lineTotal(240)
+                .build();
+        order.getItems().add(item);
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Order result = orderService.adminMarkPaid(1L, "客服核對線下轉帳完成");
+
+        assertEquals("paid", result.getStatus());
+
+        ArgumentCaptor<CustomerProductQuotaLog> logCaptor = ArgumentCaptor.forClass(CustomerProductQuotaLog.class);
+        verify(quotaLogRepository).save(logCaptor.capture());
+
+        CustomerProductQuotaLog savedLog = logCaptor.getValue();
+        assertEquals(CustomerProductQuotaLog.STATUS_ADMIN_PAID, savedLog.getStatus());
+        assertEquals("客服核對線下轉帳完成", savedLog.getResultReason());
+    }
+
+    @Test
+    void adminCancelOrderShouldReleaseStockAndQuotaAndSaveLogWithStatus5() {
+        Product product = Product.builder().id(10L).name("測試便當").stock(4).build();
+        CustomerProductQuota quota = CustomerProductQuota.builder()
+                .customerId("1001")
+                .productId(10L)
+                .purchasedQuantity(2)
+                .build();
+        Order order = Order.builder()
+                .id(1L)
+                .customerId("1001")
+                .status("pending_payment")
+                .build();
+        OrderItem item = OrderItem.builder()
+                .order(order)
+                .product(product)
+                .quantity(2)
+                .build();
+        order.getItems().add(item);
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(productRepository.findByIdWithLock(10L)).thenReturn(Optional.of(product));
+        when(quotaRepository.findByCustomerIdAndProductIdWithLock("1001", 10L)).thenReturn(Optional.of(quota));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Order result = orderService.adminCancelOrder(1L, "商品缺貨，由 Admin 取消");
+
+        assertEquals("cancelled", result.getStatus());
+        assertEquals(6, product.getStock());
+        assertEquals(0, quota.getPurchasedQuantity());
+
+        ArgumentCaptor<CustomerProductQuotaLog> logCaptor = ArgumentCaptor.forClass(CustomerProductQuotaLog.class);
+        verify(quotaLogRepository).save(logCaptor.capture());
+
+        CustomerProductQuotaLog savedLog = logCaptor.getValue();
+        assertEquals(CustomerProductQuotaLog.STATUS_ADMIN_CANCELLED, savedLog.getStatus());
+        assertEquals("商品缺貨，由 Admin 取消", savedLog.getResultReason());
+    }
 }

@@ -234,6 +234,59 @@ public class OrderService {
         orderRepository.save(order);
     }
 
+    @Transactional
+    public Order adminMarkPaid(Long orderId, String reason){
+        String normalizedReason = validateAdminReason(reason);
+        Order order = getOrderById(orderId);
+
+        if(!"pending_payment".equals(order.getStatus())){
+            throw new IllegalStateException("只有待付款（pending_payment）的訂單才能由 Admin 調整為已付款，目前狀態: " + order.getStatus());
+        }
+
+        order.setStatus("paid");
+        Order savedOrder = orderRepository.save(order);
+
+        for (OrderItem item : savedOrder.getItems()){
+            if( savedOrder.getCustomerId() != null){
+                quotaLogRepository.save(CustomerProductQuotaLog.builder()
+                        .orderId(savedOrder.getId())
+                        .customerId(savedOrder.getCustomerId())
+                        .productId(item.getProduct().getId())
+                        .quantity(item.getQuantity())
+                        .status(CustomerProductQuotaLog.STATUS_ADMIN_PAID)
+                        .resultReason(normalizedReason)
+                        .build());
+            }
+        }
+
+        return savedOrder;
+    }
+
+    @Transactional
+    public Order adminCancelOrder(Long orderId, String reason){
+        String normalizedReason = validateAdminReason(reason);
+        Order order = getOrderById(orderId);
+
+        String currentStatus = order.getStatus();
+        if( "cancelled".equals(currentStatus) ){
+            return order;
+        }
+
+        Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
+        if(!allowedNext.contains("cancelled")){
+            throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> cancelled");
+        }
+
+        releaseQuotaAndStock(
+                order,
+                CustomerProductQuotaLog.STATUS_ADMIN_CANCELLED,
+                normalizedReason
+        );
+
+        order.setStatus("cancelled");
+        return orderRepository.save(order);
+    }
+
     private void releaseQuotaAndStock(Order order,Short targetStatus,String resultReason){
         for (OrderItem item : order.getItems()){
             Product product = item.getProduct();
@@ -280,5 +333,12 @@ public class OrderService {
                         quotaRepository.save(quota);
                     });
         }
+    }
+
+    private String validateAdminReason(String reason){
+        if (reason == null || reason.isBlank()){
+            throw new IllegalArgumentException("管理員操作必須填寫原因（resultReason）！");
+        }
+        return reason.trim();
     }
 }
