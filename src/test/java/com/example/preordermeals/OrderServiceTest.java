@@ -2,25 +2,26 @@ package com.example.preordermeals;
 
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.OrderItemRequest;
-import com.example.preordermeals.entity.CustomerProductQuota;
-import com.example.preordermeals.entity.Order;
-import com.example.preordermeals.entity.OrderItem;
-import com.example.preordermeals.entity.Product;
+import com.example.preordermeals.entity.*;
+import com.example.preordermeals.repository.CustomerProductQuotaLogRepository;
 import com.example.preordermeals.repository.CustomerProductQuotaRepository;
 import com.example.preordermeals.repository.OrderRepository;
 import com.example.preordermeals.repository.ProductRepository;
 import com.example.preordermeals.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,6 +35,9 @@ class OrderServiceTest {
 
     @Mock
     private CustomerProductQuotaRepository quotaRepository;
+
+    @Mock
+    private CustomerProductQuotaLogRepository quotaLogRepository;
 
     @InjectMocks
     private OrderService orderService;
@@ -194,5 +198,80 @@ class OrderServiceTest {
         assertEquals(9, product.getStock());
         assertEquals(1, quota.getPurchasedQuantity());
         verify(quotaRepository).save(quota);
+    }
+
+    @Test
+    void expireSingleOrderShouldReleaseStockAndQuotaAndSaveLog() {
+        Product product = Product.builder()
+                .id(10L)
+                .name("測試便當")
+                .price(120)
+                .stock(5)
+                .perCustomerLimit(3)
+                .build();
+
+        CustomerProductQuota quota = CustomerProductQuota.builder()
+                .customerId("1001")
+                .productId(10L)
+                .purchasedQuantity(2)
+                .build();
+
+        Order order = Order.builder()
+                .id(1L)
+                .customerId("1001")
+                .status("pending_payment")
+                .expiresAt(LocalDateTime.now().minusMinutes(5))
+                .build();
+
+        OrderItem item = OrderItem.builder()
+                .order(order)
+                .product(product)
+                .quantity(2)
+                .unitPrice(120)
+                .lineTotal(240)
+                .build();
+        order.getItems().add(item);
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(productRepository.findByIdWithLock(10L)).thenReturn(Optional.of(product));
+        when(quotaRepository.findByCustomerIdAndProductIdWithLock("1001", 10L)).thenReturn(Optional.of(quota));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        orderService.expireSingleOrder(1L);
+
+        assertEquals("expired", order.getStatus());
+        assertEquals(7, product.getStock()); // 原 5 + 釋放 2
+        assertEquals(0, quota.getPurchasedQuantity()); // 原 2 - 扣回 2
+
+        ArgumentCaptor<CustomerProductQuotaLog> logCaptor = ArgumentCaptor.forClass(CustomerProductQuotaLog.class);
+        verify(quotaLogRepository).save(logCaptor.capture());
+
+        CustomerProductQuotaLog savedLog = logCaptor.getValue();
+        assertEquals(1L, savedLog.getOrderId());
+        assertEquals("1001", savedLog.getCustomerId());
+        assertEquals(10L, savedLog.getProductId());
+        assertEquals(2, savedLog.getQuantity());
+        assertEquals(CustomerProductQuotaLog.STATUS_EXPIRED, savedLog.getStatus());
+        assertNotNull(savedLog.getResultReason());
+    }
+
+    @Test
+    void expireOverdueOrdersShouldProcessExpiredOrders() {
+        Order expiredOrder = Order.builder()
+                .id(2L)
+                .customerId("1002")
+                .status("pending_payment")
+                .expiresAt(LocalDateTime.now().minusMinutes(10))
+                .build();
+
+        when(orderRepository.findByStatusAndExpiresAtBefore(eq("pending_payment"), any(LocalDateTime.class)))
+                .thenReturn(List.of(expiredOrder));
+        when(orderRepository.findById(2L)).thenReturn(Optional.of(expiredOrder));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        orderService.expireOverdueOrders();
+
+        assertEquals("expired", expiredOrder.getStatus());
+        verify(orderRepository).save(expiredOrder);
     }
 }

@@ -2,16 +2,15 @@ package com.example.preordermeals.service;
 
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.OrderItemRequest;
-import com.example.preordermeals.entity.CustomerProductQuota;
-import com.example.preordermeals.entity.Order;
-import com.example.preordermeals.entity.OrderItem;
-import com.example.preordermeals.entity.Product;
+import com.example.preordermeals.entity.*;
+import com.example.preordermeals.repository.CustomerProductQuotaLogRepository;
 import com.example.preordermeals.repository.CustomerProductQuotaRepository;
 import com.example.preordermeals.repository.OrderRepository;
 import com.example.preordermeals.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +27,7 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final CustomerProductQuotaRepository quotaRepository;
+    private final CustomerProductQuotaLogRepository quotaLogRepository;
 
     private static final Set<String> ALLOWED_STATUS = Set.of("pending_payment", "paid", "cancelled", "completed", "expired");
 
@@ -204,6 +204,65 @@ public class OrderService {
 
         order.setStatus(targetStatus);
         return orderRepository.save(order);
+    }
+
+    @Scheduled(fixedDelay = 60_000)
+    public void expireOverdueOrders() {
+        LocalDateTime now = LocalDateTime.now();
+
+        orderRepository.findByStatusAndExpiresAtBefore("pending_payment", now)
+                .forEach(order -> expireSingleOrder(order.getId()));
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void expireSingleOrder(Long orderId){
+        Order order = orderRepository.findById(orderId).orElse(null);
+
+        if (order == null || !"pending_payment".equals(order.getStatus())) {
+            return;
+        }
+        if( order.getExpiresAt() == null || LocalDateTime.now().isBefore(order.getExpiresAt())) {
+            return;
+        }
+
+        releaseQuotaAndStock(
+                order,
+                CustomerProductQuotaLog.STATUS_EXPIRED,
+                "超過付款期限，訂單自動過期失效"
+        );
+        order.setStatus("expired");
+        orderRepository.save(order);
+    }
+
+    private void releaseQuotaAndStock(Order order,Short targetStatus,String resultReason){
+        for (OrderItem item : order.getItems()){
+            Product product = item.getProduct();
+            Long productId = product.getId();
+
+            Product lockedProduct = productRepository.findByIdWithLock(productId)
+                    .orElse(product);
+            lockedProduct.setStock(lockedProduct.getStock() + item.getQuantity());
+            productRepository.save(lockedProduct);
+
+            if(order.getCustomerId() != null){
+                quotaRepository.findByCustomerIdAndProductIdWithLock(order.getCustomerId(), productId)
+                        .ifPresent(quota -> {
+                            int updatedQty = Math.max(0, quota.getPurchasedQuantity() - item.getQuantity());
+                            quota.setPurchasedQuantity(updatedQty);
+                            quotaRepository.save(quota);
+                        });
+
+                CustomerProductQuotaLog log = CustomerProductQuotaLog.builder()
+                        .orderId(order.getId())
+                        .customerId(order.getCustomerId())
+                        .productId(productId)
+                        .quantity(item.getQuantity())
+                        .status(targetStatus)
+                        .resultReason(resultReason)
+                        .build();
+                quotaLogRepository.save(log);
+            }
+        }
     }
 
     private void restoreStock(Order order) {
