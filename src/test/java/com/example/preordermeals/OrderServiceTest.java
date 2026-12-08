@@ -345,4 +345,45 @@ class OrderServiceTest {
         assertEquals(CustomerProductQuotaLog.STATUS_ADMIN_CANCELLED, savedLog.getStatus());
         assertEquals("商品缺貨，由 Admin 取消", savedLog.getResultReason());
     }
+
+    @Test
+    void getQuotaLogsByOrderIdShouldReturnOrderedLogs() {
+        Order order = Order.builder()
+                .id(1L)
+                .customerId("1001")
+                .status("expired")
+                .build();
+
+        CustomerProductQuotaLog pendingLog = CustomerProductQuotaLog.builder()
+                .id(1L)
+                .orderId(1L)
+                .customerId("1001")
+                .productId(10L)
+                .quantity(2)
+                .status(CustomerProductQuotaLog.STATUS_PENDING_PAYMENT)
+                .resultReason(null)
+                .build();
+
+        CustomerProductQuotaLog expiredLog = CustomerProductQuotaLog.builder()
+                .id(2L)
+                .orderId(1L)
+                .customerId("1001")
+                .productId(10L)
+                .quantity(2)
+                .status(CustomerProductQuotaLog.STATUS_EXPIRED)
+                .resultReason("超過付款期限，訂單自動過期失效")
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(quotaLogRepository.findByOrderIdOrderByIdAsc(1L))
+                .thenReturn(List.of(pendingLog, expiredLog));
+
+        List<CustomerProductQuotaLog> logs = orderService.getQuotaLogsByOrderId(1L);
+
+        assertEquals(2, logs.size());
+        assertEquals(CustomerProductQuotaLog.STATUS_PENDING_PAYMENT, logs.get(0).getStatus());
+        assertEquals(CustomerProductQuotaLog.STATUS_EXPIRED, logs.get(1).getStatus());
+        assertEquals("超過付款期限，訂單自動過期失效", logs.get(1).getResultReason());
+        verify(quotaLogRepository).findByOrderIdOrderByIdAsc(1L);
+    }
 }
