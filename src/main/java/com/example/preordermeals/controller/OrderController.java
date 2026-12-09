@@ -20,18 +20,21 @@ public class OrderController {
     @PostMapping
     public ResponseEntity<Order> createOrder(
             HttpServletRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreateOrderRequest createOrderRequest
     ) {
-        // 從 AuthInterceptor 驗證後注入的 Request 屬性中取得客戶 ID
+        if ((createOrderRequest.getIdempotencyKey() == null || createOrderRequest.getIdempotencyKey().isBlank())
+                && idempotencyKey != null && !idempotencyKey.isBlank()) {
+            createOrderRequest.setIdempotencyKey(idempotencyKey.trim());
+        }
+
         Long customerId = (Long) request.getAttribute("currentCustomerId");
-
         Order savedOrder = orderService.createOrder(customerId, createOrderRequest);
-
         return ResponseEntity.ok(savedOrder);
     }
 
     @GetMapping("/{orderId}")
-    public ResponseEntity<Order> getOrderById(@PathVariable Long orderId){
+    public ResponseEntity<Order> getOrderById(@PathVariable Long orderId) {
         Order order = orderService.getOrderById(orderId);
         return ResponseEntity.ok(order);
     }
@@ -46,7 +49,7 @@ public class OrderController {
     }
 
     @PatchMapping("/{id}/cancel")
-    public ResponseEntity<Order> cancelOrder(@PathVariable("id") Long id){
+    public ResponseEntity<Order> cancelOrder(@PathVariable("id") Long id) {
         Order canceledOrder = orderService.cancelOrder(id);
         return ResponseEntity.ok(canceledOrder);
     }
@@ -61,7 +64,7 @@ public class OrderController {
     }
 
     @PostMapping("/{id}/pay")
-    public ResponseEntity<Order> payOrder(@PathVariable("id") Long id){
+    public ResponseEntity<Order> payOrder(@PathVariable("id") Long id) {
         Order paidOrder = orderService.payOrder(id);
         return ResponseEntity.ok(paidOrder);
     }
