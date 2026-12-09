@@ -8,6 +8,7 @@ import com.example.preordermeals.repository.CustomerProductQuotaRepository;
 import com.example.preordermeals.repository.OrderRepository;
 import com.example.preordermeals.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -42,20 +43,24 @@ public class OrderService {
 
     @Transactional
     public Order createOrder(Long customerId, CreateOrderRequest request) {
-        if (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()) {
-            Optional<Order> existingOrder = orderRepository.findByIdempotencyKey(request.getIdempotencyKey());
-            if (existingOrder.isPresent()) {
+        String normalizedKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
+                ? request.getIdempotencyKey().trim()
+                :null;
+
+        if( normalizedKey != null ){
+            Optional<Order> existingOrder = orderRepository.findByIdempotencyKey(normalizedKey);
+            if( existingOrder.isPresent()){
                 return existingOrder.get();
             }
         }
 
-        String customerIdStr = String.valueOf(customerId);
+        String customerStr = String.valueOf(customerId);
 
         Order order = Order.builder()
-                .customerId(customerIdStr)
+                .customerId(customerStr)
                 .status("pending_payment")
                 .expiresAt(LocalDateTime.now().plusMinutes(15))
-                .idempotencyKey(request.getIdempotencyKey())
+                .idempotencyKey(normalizedKey)
                 .build();
 
         int total = 0;
@@ -63,26 +68,27 @@ public class OrderService {
 
         for (OrderItemRequest itemReq : request.getItems()) {
             Product product = productRepository.findByIdWithLock(itemReq.getProductId())
-                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + itemReq.getProductId()));
+                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID:" + itemReq.getProductId()));
 
             if (LocalDateTime.now().isAfter(product.getOrderDeadline())) {
                 throw new IllegalArgumentException("已超過商品 [" + product.getName() + "] 的預購結單時間！");
             }
-            if (product.getStock() < itemReq.getQuantity()) {
+            if (product.getStock() < itemReq.getQuantity()){
                 throw new IllegalArgumentException("商品 [" + product.getName() + "] 庫存不足！");
             }
 
             CustomerProductQuota quota = null;
-            if (product.getPerCustomerLimit() != null) {
-                quota = quotaRepository.findByCustomerIdAndProductIdWithLock(customerIdStr, product.getId())
+            if(product.getPerCustomerLimit() != null){
+                quota = quotaRepository.findByCustomerIdAndProductIdWithLock(customerStr, product.getId())
                         .orElseGet(() -> CustomerProductQuota.builder()
-                                .customerId(customerIdStr)
+                                .customerId(customerStr)
                                 .productId(product.getId())
                                 .purchasedQuantity(0)
                                 .build());
 
                 int nextPurchasedQty = quota.getPurchasedQuantity() + itemReq.getQuantity();
-                if (nextPurchasedQty > product.getPerCustomerLimit()) {
+
+                if(nextPurchasedQty > product.getPerCustomerLimit()){
                     throw new IllegalArgumentException(
                             "商品 [" + product.getName() + "] 超過每人累計限購數量（已購 "
                                     + quota.getPurchasedQuantity() + "，限購 " + product.getPerCustomerLimit() + "）！"
@@ -93,7 +99,7 @@ public class OrderService {
             product.setStock(product.getStock() - itemReq.getQuantity());
             productRepository.save(product);
 
-            if (quota != null) {
+            if( quota != null){
                 quota.setPurchasedQuantity(quota.getPurchasedQuantity() + itemReq.getQuantity());
                 quotaRepository.save(quota);
             }
@@ -101,7 +107,7 @@ public class OrderService {
             int lineTotal = product.getPrice() * itemReq.getQuantity();
             total += lineTotal;
 
-            if (earliestPickupDate == null) {
+            if(earliestPickupDate == null){
                 earliestPickupDate = product.getPickupDate();
             }
 
@@ -119,10 +125,20 @@ public class OrderService {
         order.setTotal(total);
         order.setPickupDate(earliestPickupDate);
 
-        Order savedOrder = orderRepository.save(order);
+        Order savedOrder;
+        try {
+            savedOrder = orderRepository.saveAndFlush(order);
+        }
+        catch (DataIntegrityViolationException ex){
+            if(normalizedKey != null){
+                return findExistingByIdempotencyKeyInNewTx(normalizedKey)
+                        .orElseThrow(() -> ex);
+            }
+            throw ex;
+        }
 
         for (OrderItem item : savedOrder.getItems()){
-            if( savedOrder.getCustomerId() != null ) {
+            if( savedOrder.getCustomerId() != null){
                 quotaLogRepository.save(CustomerProductQuotaLog.builder()
                         .orderId(savedOrder.getId())
                         .customerId(savedOrder.getCustomerId())
@@ -132,8 +148,12 @@ public class OrderService {
                         .build());
             }
         }
-
         return savedOrder;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public Optional<Order> findExistingByIdempotencyKeyInNewTx(String idempotencyKey){
+        return orderRepository.findByIdempotencyKey(idempotencyKey);
     }
 
     public Order getOrderById(Long orderId) {
