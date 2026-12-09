@@ -119,7 +119,21 @@ public class OrderService {
         order.setTotal(total);
         order.setPickupDate(earliestPickupDate);
 
-        return orderRepository.save(order);
+        Order savedOrder = orderRepository.save(order);
+
+        for (OrderItem item : savedOrder.getItems()){
+            if( savedOrder.getCustomerId() != null ) {
+                quotaLogRepository.save(CustomerProductQuotaLog.builder()
+                        .orderId(savedOrder.getId())
+                        .customerId(savedOrder.getCustomerId())
+                        .productId(item.getProduct().getId())
+                        .quantity(item.getQuantity())
+                        .status(CustomerProductQuotaLog.STATUS_PENDING_PAYMENT)
+                        .build());
+            }
+        }
+
+        return savedOrder;
     }
 
     public Order getOrderById(Long orderId) {
@@ -199,8 +213,10 @@ public class OrderService {
             throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> " + targetStatus);
         }
 
-        if ("cancelled".equals(targetStatus) || "expired".equals(targetStatus)) {
-            restoreStock(order);
+        if ("cancelled".equals(targetStatus)){
+            releaseQuotaAndStock(order, CustomerProductQuotaLog.STATUS_USER_CANCELLED,"會員取消訂單，釋放庫存與限購額度");
+        } else if ("expired".equals(targetStatus)) {
+            releaseQuotaAndStock(order, CustomerProductQuotaLog.STATUS_EXPIRED,"訂單逾期失效，釋放庫存與限購額度");
         }
 
         order.setStatus(targetStatus);
@@ -321,23 +337,6 @@ public class OrderService {
                         .build();
                 quotaLogRepository.save(log);
             }
-        }
-    }
-
-    private void restoreStock(Order order) {
-        for (OrderItem item : order.getItems()) {
-            Long productId = item.getProduct().getId();
-            Product product = productRepository.findByIdWithLock(productId)
-                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID: " + productId));
-            product.setStock(product.getStock() + item.getQuantity());
-            productRepository.save(product);
-
-            quotaRepository.findByCustomerIdAndProductIdWithLock(order.getCustomerId(), productId)
-                    .ifPresent(quota -> {
-                        int updatedQty = Math.max(0, quota.getPurchasedQuantity() - item.getQuantity());
-                        quota.setPurchasedQuantity(updatedQty);
-                        quotaRepository.save(quota);
-                    });
         }
     }
 
