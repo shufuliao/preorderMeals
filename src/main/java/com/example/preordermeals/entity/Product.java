@@ -1,5 +1,6 @@
 package com.example.preordermeals.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class Product {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -26,7 +28,7 @@ public class Product {
     private String name;
 
     @NotNull(message = "單價不得為空")
-    @Min(value = 1, message = "價必須大於 0")
+    @Min(value = 1, message = "單價必須大於 0")
     @Column(nullable = false)
     private Integer price;
 

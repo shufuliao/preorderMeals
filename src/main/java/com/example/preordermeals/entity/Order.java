@@ -10,8 +10,8 @@ import java.util.List;
 
 @Entity
 @Table(name = "orders", indexes = {
-        @Index(name = "idx_customer_id", columnList = "customerId"),
-        @Index(name = "idx_status", columnList = "status")
+        @Index(name = "idx_orders_customer_id", columnList = "customer_id"),
+        @Index(name = "idx_orders_status", columnList = "status")
 })
 @Getter
 @Setter
