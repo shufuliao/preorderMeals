@@ -366,4 +366,63 @@ public class OrderService {
         }
         return reason.trim();
     }
+
+    public Order getOrderByIdForCustomer(Long orderId, Long customerId) {
+        Order order = getOrderById(orderId);
+        validateOrderOwner(order, customerId);
+        return order;
+    }
+
+    @Transactional
+    public Order updateOrderStatusForCustomer(Long id, String status, Long customerId) {
+        Order order = getOrderByIdForCustomer(id, customerId);
+        if (!ALLOWED_STATUS.contains(status)) {
+            throw new IllegalArgumentException("不合法的訂單狀態: " + status);
+        }
+        return transitionStatus(order, status);
+    }
+
+    @Transactional
+    public Order cancelOrderForCustomer(Long orderId, Long customerId) {
+        Order order = getOrderByIdForCustomer(orderId, customerId);
+        return transitionStatus(order, "cancelled");
+    }
+
+    @Transactional
+    public Order payOrderForCustomer(Long orderId, Long customerId) {
+        Order order = getOrderByIdForCustomer(orderId, customerId);
+
+        if (!"pending_payment".equals(order.getStatus())) {
+            throw new IllegalStateException("只有待付款（pending_payment）的訂單才能付款，目前狀態: " + order.getStatus());
+        }
+
+        if (LocalDateTime.now().isAfter(order.getExpiresAt())) {
+            expireOrderInNewTransaction(orderId);
+            throw new IllegalStateException("訂單已超過付款期限（expiresAt），已自動轉為已過期（expired）並回補庫存");
+        }
+
+        return transitionStatus(order, "paid");
+    }
+
+    private void validateOrderOwner(Order order, Long customerId) {
+        if (customerId == null || !String.valueOf(customerId).equals(order.getCustomerId())) {
+            throw new IllegalStateException("無權存取或操作此筆訂單，訂單編號: " + order.getId());
+        }
+    }
+
+    private void recordQuotaLogs(Order order, Short status, String resultReason) {
+        if (order.getCustomerId() == null) {
+            return;
+        }
+        for (OrderItem item : order.getItems()) {
+            quotaLogRepository.save(CustomerProductQuotaLog.builder()
+                    .orderId(order.getId())
+                    .customerId(order.getCustomerId())
+                    .productId(item.getProduct().getId())
+                    .quantity(item.getQuantity())
+                    .status(status)
+                    .resultReason(resultReason)
+                    .build());
+        }
+    }
 }
