@@ -31,7 +31,9 @@ public class OrderService {
     private final CustomerProductQuotaRepository quotaRepository;
     private final CustomerProductQuotaLogRepository quotaLogRepository;
 
-    private static final Set<String> ALLOWED_STATUS = Set.of("pending_payment", "paid", "cancelled", "completed", "expired");
+    private static final Set<String> ALLOWED_STATUS = Set.of(
+            "pending_payment", "paid", "cancelled", "completed", "expired"
+    );
 
     private static final Map<String, Set<String>> ALLOWED_TRANSITIONS = Map.of(
             "pending_payment", Set.of("paid", "cancelled", "expired"),
@@ -45,11 +47,11 @@ public class OrderService {
     public Order createOrder(Long customerId, CreateOrderRequest request) {
         String normalizedKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
                 ? request.getIdempotencyKey().trim()
-                :null;
+                : null;
 
-        if( normalizedKey != null ){
+        if (normalizedKey != null) {
             Optional<Order> existingOrder = orderRepository.findByIdempotencyKey(normalizedKey);
-            if( existingOrder.isPresent()){
+            if (existingOrder.isPresent()) {
                 return existingOrder.get();
             }
         }
@@ -73,12 +75,12 @@ public class OrderService {
             if (LocalDateTime.now().isAfter(product.getOrderDeadline())) {
                 throw new IllegalArgumentException("已超過商品 [" + product.getName() + "] 的預購結單時間！");
             }
-            if (product.getStock() < itemReq.getQuantity()){
+            if (product.getStock() < itemReq.getQuantity()) {
                 throw new IllegalArgumentException("商品 [" + product.getName() + "] 庫存不足！");
             }
 
             CustomerProductQuota quota = null;
-            if(product.getPerCustomerLimit() != null){
+            if (product.getPerCustomerLimit() != null) {
                 quota = quotaRepository.findByCustomerIdAndProductIdWithLock(customerStr, product.getId())
                         .orElseGet(() -> CustomerProductQuota.builder()
                                 .customerId(customerStr)
@@ -87,8 +89,7 @@ public class OrderService {
                                 .build());
 
                 int nextPurchasedQty = quota.getPurchasedQuantity() + itemReq.getQuantity();
-
-                if(nextPurchasedQty > product.getPerCustomerLimit()){
+                if (nextPurchasedQty > product.getPerCustomerLimit()) {
                     throw new IllegalArgumentException(
                             "商品 [" + product.getName() + "] 超過每人累計限購數量（已購 "
                                     + quota.getPurchasedQuantity() + "，限購 " + product.getPerCustomerLimit() + "）！"
@@ -99,7 +100,7 @@ public class OrderService {
             product.setStock(product.getStock() - itemReq.getQuantity());
             productRepository.save(product);
 
-            if( quota != null){
+            if (quota != null) {
                 quota.setPurchasedQuantity(quota.getPurchasedQuantity() + itemReq.getQuantity());
                 quotaRepository.save(quota);
             }
@@ -107,7 +108,7 @@ public class OrderService {
             int lineTotal = product.getPrice() * itemReq.getQuantity();
             total += lineTotal;
 
-            if(earliestPickupDate == null){
+            if (earliestPickupDate == null) {
                 earliestPickupDate = product.getPickupDate();
             }
 
@@ -128,37 +129,32 @@ public class OrderService {
         Order savedOrder;
         try {
             savedOrder = orderRepository.saveAndFlush(order);
-        }
-        catch (DataIntegrityViolationException ex){
-            if(normalizedKey != null){
+        } catch (DataIntegrityViolationException ex) {
+            if (normalizedKey != null) {
                 return findExistingByIdempotencyKeyInNewTx(normalizedKey)
                         .orElseThrow(() -> ex);
             }
             throw ex;
         }
 
-        for (OrderItem item : savedOrder.getItems()){
-            if( savedOrder.getCustomerId() != null){
-                quotaLogRepository.save(CustomerProductQuotaLog.builder()
-                        .orderId(savedOrder.getId())
-                        .customerId(savedOrder.getCustomerId())
-                        .productId(item.getProduct().getId())
-                        .quantity(item.getQuantity())
-                        .status(CustomerProductQuotaLog.STATUS_PENDING_PAYMENT)
-                        .build());
-            }
-        }
+        recordQuotaLogs(savedOrder, CustomerProductQuotaLog.STATUS_PENDING_PAYMENT, null);
         return savedOrder;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public Optional<Order> findExistingByIdempotencyKeyInNewTx(String idempotencyKey){
+    public Optional<Order> findExistingByIdempotencyKeyInNewTx(String idempotencyKey) {
         return orderRepository.findByIdempotencyKey(idempotencyKey);
     }
 
     public Order getOrderById(Long orderId) {
         return orderRepository.findById(orderId)
                 .orElseThrow(() -> new IllegalArgumentException("找不到該筆訂單，ID:" + orderId));
+    }
+
+    public Order getOrderByIdForCustomer(Long orderId, Long customerId) {
+        Order order = getOrderById(orderId);
+        validateOrderOwner(order, customerId);
+        return order;
     }
 
     @Transactional
@@ -172,6 +168,18 @@ public class OrderService {
     }
 
     @Transactional
+    public Order updateOrderStatusForCustomer(Long id, String status, Long customerId) {
+        Order order = getOrderByIdForCustomer(id, customerId);
+        if (!ALLOWED_STATUS.contains(status)) {
+            throw new IllegalArgumentException("不合法的訂單狀態: " + status);
+        }
+        if (!"cancelled".equals(status)) {
+            throw new IllegalStateException("一般會員僅可將訂單狀態更新為 cancelled，目前請求狀態: " + status);
+        }
+        return transitionStatus(order, status);
+    }
+
+    @Transactional
     public Order completeOrder(Long orderId) {
         Order order = getOrderById(orderId);
         return transitionStatus(order, "completed");
@@ -180,6 +188,12 @@ public class OrderService {
     @Transactional
     public Order cancelOrder(Long orderId) {
         Order order = getOrderById(orderId);
+        return transitionStatus(order, "cancelled");
+    }
+
+    @Transactional
+    public Order cancelOrderForCustomer(Long orderId, Long customerId) {
+        Order order = getOrderByIdForCustomer(orderId, customerId);
         return transitionStatus(order, "cancelled");
     }
 
@@ -198,49 +212,24 @@ public class OrderService {
     }
 
     @Transactional
-    public Order payOrder(Long orderId) {
+    public Order payOrder(Long orderId){
         Order order = getOrderById(orderId);
-
-        if (!"pending_payment".equals(order.getStatus())) {
-            throw new IllegalStateException("只有待付款（pending_payment）的訂單才能付款，目前狀態: " + order.getStatus());
-        }
-
-        if (LocalDateTime.now().isAfter(order.getExpiresAt())) {
-            expireOrderInNewTransaction(orderId);
-            throw new IllegalStateException("訂單已超過付款期限（expiresAt），已自動轉為已過期（expired）並回補庫存");
-        }
-
-        return transitionStatus(order, "paid");
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void expireOrderInNewTransaction(Long orderId) {
-        Order order = getOrderById(orderId);
-        if ("pending_payment".equals(order.getStatus())) {
-            transitionStatus(order, "expired");
-        }
+        return executePayOrder(order);
     }
 
     private Order transitionStatus(Order order, String targetStatus) {
-        String currentStatus = order.getStatus();
+        Short logStatus = null;
+        String reason = null;
 
-        if (currentStatus.equals(targetStatus)) {
-            return order;
-        }
-
-        Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
-        if (!allowedNext.contains(targetStatus)) {
-            throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> " + targetStatus);
-        }
-
-        if ("cancelled".equals(targetStatus)){
-            releaseQuotaAndStock(order, CustomerProductQuotaLog.STATUS_USER_CANCELLED,"會員取消訂單，釋放庫存與限購額度");
+        if ("cancelled".equals(targetStatus)) {
+            logStatus = CustomerProductQuotaLog.STATUS_USER_CANCELLED;
+            reason = "會員取消訂單，釋放庫存與限購額度";
         } else if ("expired".equals(targetStatus)) {
-            releaseQuotaAndStock(order, CustomerProductQuotaLog.STATUS_EXPIRED,"訂單逾期失效，釋放庫存與限購額度");
+            logStatus = CustomerProductQuotaLog.STATUS_EXPIRED;
+            reason = "訂單逾期失效，釋放庫存與限購額度";
         }
 
-        order.setStatus(targetStatus);
-        return orderRepository.save(order);
+        return applyStatusTransition(order, targetStatus, logStatus, reason);
     }
 
     @Scheduled(fixedDelay = 60_000)
@@ -252,85 +241,84 @@ public class OrderService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void expireSingleOrder(Long orderId){
+    public void expireSingleOrder(Long orderId) {
         Order order = orderRepository.findById(orderId).orElse(null);
 
         if (order == null || !"pending_payment".equals(order.getStatus())) {
             return;
         }
-        if( order.getExpiresAt() == null || LocalDateTime.now().isBefore(order.getExpiresAt())) {
+        if (order.getExpiresAt() == null || LocalDateTime.now().isBefore(order.getExpiresAt())) {
             return;
         }
 
-        releaseQuotaAndStock(
+        applyStatusTransition(
                 order,
+                "expired",
                 CustomerProductQuotaLog.STATUS_EXPIRED,
                 "超過付款期限，訂單自動過期失效"
         );
-        order.setStatus("expired");
-        orderRepository.save(order);
     }
 
     @Transactional
-    public Order adminMarkPaid(Long orderId, String reason){
+    public Order adminMarkPaid(Long orderId, String reason) {
         String normalizedReason = validateAdminReason(reason);
         Order order = getOrderById(orderId);
 
-        if(!"pending_payment".equals(order.getStatus())){
+        if (!"pending_payment".equals(order.getStatus())) {
             throw new IllegalStateException("只有待付款（pending_payment）的訂單才能由 Admin 調整為已付款，目前狀態: " + order.getStatus());
         }
 
         order.setStatus("paid");
         Order savedOrder = orderRepository.save(order);
-
-        for (OrderItem item : savedOrder.getItems()){
-            if( savedOrder.getCustomerId() != null){
-                quotaLogRepository.save(CustomerProductQuotaLog.builder()
-                        .orderId(savedOrder.getId())
-                        .customerId(savedOrder.getCustomerId())
-                        .productId(item.getProduct().getId())
-                        .quantity(item.getQuantity())
-                        .status(CustomerProductQuotaLog.STATUS_ADMIN_PAID)
-                        .resultReason(normalizedReason)
-                        .build());
-            }
-        }
-
+        recordQuotaLogs(savedOrder, CustomerProductQuotaLog.STATUS_ADMIN_PAID, normalizedReason);
         return savedOrder;
     }
 
     @Transactional
-    public Order adminCancelOrder(Long orderId, String reason){
+    public Order adminCancelOrder(Long orderId, String reason) {
         String normalizedReason = validateAdminReason(reason);
         Order order = getOrderById(orderId);
 
-        String currentStatus = order.getStatus();
-        if( "cancelled".equals(currentStatus) ){
-            return order;
-        }
-
-        Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
-        if(!allowedNext.contains("cancelled")){
-            throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> cancelled");
-        }
-
-        releaseQuotaAndStock(
+        return applyStatusTransition(
                 order,
+                "cancelled",
                 CustomerProductQuotaLog.STATUS_ADMIN_CANCELLED,
                 normalizedReason
         );
-
-        order.setStatus("cancelled");
-        return orderRepository.save(order);
     }
 
-    public List<CustomerProductQuotaLog> getQuotaLogsByOrderId(Long orderId){
+    public List<CustomerProductQuotaLog> getQuotaLogsByOrderId(Long orderId) {
         getOrderById(orderId);
         return quotaLogRepository.findByOrderIdOrderByIdAsc(orderId);
     }
 
-    private void releaseQuotaAndStock(Order order,Short targetStatus,String resultReason){
-        for (OrderItem item : order.getItems()){
+    private Order applyStatusTransition(
+            Order order,
+            String targetStatus,
+            Short quotaLogStatus,
+            String reason
+    ) {
+        String currentStatus = order.getStatus();
+
+        if (targetStatus.equals(currentStatus)) {
+            return order;
+        }
+
+        Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
+        if (!allowedNext.contains(targetStatus)) {
+            throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> " + targetStatus);
+        }
+
+        if ("cancelled".equals(targetStatus) || "expired".equals(targetStatus)) {
+            releaseQuotaAndStock(order, quotaLogStatus, reason);
+        }
+
+        order.setStatus(targetStatus);
+        return orderRepository.save(order);
+    }
+
+    private void releaseQuotaAndStock(Order order, Short targetStatus, String resultReason) {
+        for (OrderItem item : order.getItems()) {
             Product product = item.getProduct();
             Long productId = product.getId();
 
@@ -339,7 +327,7 @@ public class OrderService {
             lockedProduct.setStock(lockedProduct.getStock() + item.getQuantity());
             productRepository.save(lockedProduct);
 
-            if(order.getCustomerId() != null){
+            if (order.getCustomerId() != null) {
                 quotaRepository.findByCustomerIdAndProductIdWithLock(order.getCustomerId(), productId)
                         .ifPresent(quota -> {
                             int updatedQty = Math.max(0, quota.getPurchasedQuantity() - item.getQuantity());
@@ -360,40 +348,6 @@ public class OrderService {
         }
     }
 
-    private String validateAdminReason(String reason){
-        if (reason == null || reason.isBlank()){
-            throw new IllegalArgumentException("管理員操作必須填寫原因（resultReason）！");
-        }
-        return reason.trim();
-    }
-
-    public Order getOrderByIdForCustomer(Long orderId, Long customerId) {
-        Order order = getOrderById(orderId);
-        validateOrderOwner(order, customerId);
-        return order;
-    }
-
-    @Transactional
-    public Order updateOrderStatusForCustomer(Long id, String status, Long customerId) {
-        Order order = getOrderByIdForCustomer(id, customerId);
-        if (!ALLOWED_STATUS.contains(status)) {
-            throw new IllegalArgumentException("不合法的訂單狀態: " + status);
-        }
-        return transitionStatus(order, status);
-    }
-
-    @Transactional
-    public Order cancelOrderForCustomer(Long orderId, Long customerId) {
-        Order order = getOrderByIdForCustomer(orderId, customerId);
-        return transitionStatus(order, "cancelled");
-    }
-
-    private void validateOrderOwner(Order order, Long customerId) {
-        if (customerId == null || !String.valueOf(customerId).equals(order.getCustomerId())) {
-            throw new IllegalStateException("無權存取或操作此筆訂單，訂單編號: " + order.getId());
-        }
-    }
-
     private void recordQuotaLogs(Order order, Short status, String resultReason) {
         if (order.getCustomerId() == null) {
             return;
@@ -407,6 +361,46 @@ public class OrderService {
                     .status(status)
                     .resultReason(resultReason)
                     .build());
+        }
+    }
+
+    private void validateOrderOwner(Order order, Long customerId) {
+        if (customerId == null || !String.valueOf(customerId).equals(order.getCustomerId())) {
+            throw new IllegalStateException("無權存取或操作此筆訂單，訂單編號: " + order.getId());
+        }
+    }
+
+    private String validateAdminReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("管理員操作必須填寫原因（resultReason）！");
+        }
+        return reason.trim();
+    }
+
+    private Order executePayOrder(Order order){
+        if(!"pending_payment".equals(order.getStatus())){
+            throw new IllegalStateException("只有待付款（pending_payment）的訂單才能付款，目前狀態:" + order.getStatus());
+        }
+
+        if(order.getExpiresAt() != null && LocalDateTime.now().isAfter(order.getExpiresAt())){
+            expireOrderNewTransation(order.getId());
+            throw new IllegalStateException("訂單已超過付款期限（expiresAt），已自動轉為已過期（expired）並回補庫存");
+        }
+
+        return transitionStatus(order, "paid");
+    }
+
+    @Transactional
+    public Order payOrderForCustomer(Long orderId, long customerId){
+        Order order = getOrderByIdForCustomer(orderId, customerId);
+        return executePayOrder(order);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void expireOrderNewTransation(Long orderId){
+        Order order = getOrderById(orderId);
+        if( "pending_payment".equals(order.getStatus())){
+            transitionStatus(order, "expired");
         }
     }
 }
