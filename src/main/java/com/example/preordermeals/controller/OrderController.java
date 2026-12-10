@@ -62,10 +62,4 @@ public class OrderController {
         Page<Order> orders = orderService.getAllOrders(customerId, status, pageable);
         return ResponseEntity.ok(orders);
     }
-
-    @PostMapping("/{id}/pay")
-    public ResponseEntity<Order> payOrder(@PathVariable("id") Long id) {
-        Order paidOrder = orderService.payOrder(id);
-        return ResponseEntity.ok(paidOrder);
-    }
 }
