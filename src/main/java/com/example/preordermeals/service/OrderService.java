@@ -383,7 +383,7 @@ public class OrderService {
         }
 
         if(order.getExpiresAt() != null && LocalDateTime.now().isAfter(order.getExpiresAt())){
-            expireOrderNewTransation(order.getId());
+            expireOrderNewTransaction(order.getId());
             throw new IllegalStateException("訂單已超過付款期限（expiresAt），已自動轉為已過期（expired）並回補庫存");
         }
 
@@ -391,13 +391,13 @@ public class OrderService {
     }
 
     @Transactional
-    public Order payOrderForCustomer(Long orderId, long customerId){
+    public Order payOrderForCustomer(Long orderId, Long customerId){
         Order order = getOrderByIdForCustomer(orderId, customerId);
         return executePayOrder(order);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void expireOrderNewTransation(Long orderId){
+    public void expireOrderNewTransaction(Long orderId){
         Order order = getOrderById(orderId);
         if( "pending_payment".equals(order.getStatus())){
             transitionStatus(order, "expired");

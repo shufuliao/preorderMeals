@@ -85,13 +85,19 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity handleIllegalStateException(IllegalStateException ex){
+        String message = ex.getMessage() != null ? ex.getMessage() : "狀態衝突";
+        boolean isForbidden = message.contains("無權") || message.contains("權限");
+
+        HttpStatus status = isForbidden ? HttpStatus.FORBIDDEN : HttpStatus.CONFLICT;
+        String code = isForbidden ? "FORBIDDEN" : "INVALID_STATE_TRANSITION";
+
         Map<String, Object> errorBody = Map.of(
-                "code", "INVALID_STATE_TRANSITION",
-                "message", ex.getMessage(),
+                "code", code,
+                "message", message,
                 "details", Map.of()
         );
 
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", errorBody));
+        return ResponseEntity.status(status).body(Map.of("error", errorBody));
     }
 
     @ExceptionHandler(Exception.class)

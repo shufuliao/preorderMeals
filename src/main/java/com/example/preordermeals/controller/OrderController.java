@@ -34,32 +34,46 @@ public class OrderController {
     }
 
     @GetMapping("/{orderId}")
-    public ResponseEntity<Order> getOrderById(@PathVariable Long orderId) {
-        Order order = orderService.getOrderById(orderId);
+    public ResponseEntity<Order> getOrderById(
+            HttpServletRequest request,
+            @PathVariable Long orderId
+    ) {
+        Long customerId = (Long) request.getAttribute("currentCustomerId");
+        Order order = orderService.getOrderByIdForCustomer(orderId, customerId);
         return ResponseEntity.ok(order);
     }
 
     @PatchMapping("/{id}/status")
     public ResponseEntity<Order> updateOrderStatus(
+            HttpServletRequest request,
             @PathVariable("id") Long id,
             @RequestParam String status
     ) {
-        Order updatedOrder = orderService.updateOrderStatus(id, status);
+        Long customerId = (Long) request.getAttribute("currentCustomerId");
+        Order updatedOrder = orderService.updateOrderStatusForCustomer(id, status, customerId);
         return ResponseEntity.ok(updatedOrder);
     }
 
     @PatchMapping("/{id}/cancel")
-    public ResponseEntity<Order> cancelOrder(@PathVariable("id") Long id) {
-        Order canceledOrder = orderService.cancelOrder(id);
+    public ResponseEntity<Order> cancelOrder(
+            HttpServletRequest request,
+            @PathVariable("id") Long id
+    ) {
+        Long customerId = (Long) request.getAttribute("currentCustomerId");
+        Order canceledOrder = orderService.cancelOrderForCustomer(id, customerId);
         return ResponseEntity.ok(canceledOrder);
     }
 
     @GetMapping
     public ResponseEntity<Page<Order>> getOrders(
+            HttpServletRequest request,
             @RequestParam(required = false) String customerId,
             @RequestParam(required = false) String status,
-            Pageable pageable) {
-        Page<Order> orders = orderService.getAllOrders(customerId, status, pageable);
+            Pageable pageable
+    ) {
+        Long currentCustomerId = (Long) request.getAttribute("currentCustomerId");
+        String effectiveCustomerId = (currentCustomerId != null) ? String.valueOf(currentCustomerId) : customerId;
+        Page<Order> orders = orderService.getAllOrders(effectiveCustomerId, status, pageable);
         return ResponseEntity.ok(orders);
     }
 }
