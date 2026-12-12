@@ -19,7 +19,7 @@ public class AdminProductController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateProductRequest request
             ){
-        Product updated_product = productService.updateProduct(id, request);
-        return ResponseEntity.ok(updated_product);
+        Product updatedProduct = productService.updateProduct(id, request);
+        return ResponseEntity.ok(updatedProduct);
     }
 }

@@ -25,6 +25,7 @@ public class ProductService {
         return productRepository.findAll();
     }
 
+    @Transactional
     public Product createProduct(CreateProductRequest request) {
         Product product = Product.builder()
                 .name(request.getName())
