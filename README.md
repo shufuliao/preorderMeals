@@ -1,20 +1,43 @@
-PreorderMeals 是一套基於 Java 17 與 Spring Boot 打造的高併發餐點預購系統，專為解決熱門商品預購時的「秒殺超賣」與「併發請求」問題而設計。
+# PreorderMeals
 
-Language / Framework: Java 17, Spring Boot
-Database: H2 (In-Memory Testing) / MySQL
-ORM: Spring Data JPA / Hibernate
-Testing: JUnit 5, Mockito, AssertJ
+預購餐點後端服務，提供商品查詢與建立、會員下單與訂單操作、管理員訂單處理，以及庫存鎖定、每人累計限購與逾期自動過期回補機制。
 
-- **高併發秒殺防禦**：使用 JPA 悲觀鎖（`@Lock(LockModeType.PESSIMISTIC_WRITE)`）處理庫存與限購額度扣除，並透過併發測試驗證零超賣。
-- **冪等性防護 (Idempotence)**：透過 `idempotencyKey` 機制與資料庫唯一索引，防止網路重試造成重複下單。
-- **自動過期排程**：實作 `@Scheduled` 背景服務，定期清除未付款過期訂單並回補庫存與限購額度。
-- **狀態轉移與權限控管**：以狀態流轉白名單控管訂單狀態變更，搭配 `AuthInterceptor` 分流驗證會員與管理員權限、檢查訂單歸屬，並由 `@RestControllerAdvice` 統一錯誤回應。
+## 技術堆疊
 
-# 啟動專案
-./mvnw spring-boot:run
+- Java 17 / Spring Boot
+- Spring Web / Spring Data JPA / Bean Validation
+- H2 / 關聯式資料庫（支援悲觀鎖與唯一約束）
+- JUnit 5 / Mockito
 
-# 或使用 Docker Compose 啟動（含 MySQL）
-docker compose up -d --build
+## 權限與身分驗證（`AuthInterceptor`）
 
-# 執行高併發測試
-./mvnw test -Dtest=OrderConcurrencyTest
+`WebConfig` 將 `/admin/**` 與 `/orders/**` 納入 `AuthInterceptor` 攔截：
+
+- **管理員路徑（`/admin/**`）**：需帶 `X-Admin-Token` 標頭（預設值為 `admin-secret`，可透過 `app.admin-token` 設定），驗證失敗回傳 `401 UNAUTHORIZED`。
+- **會員訂單路徑（`/orders/**`）**：需帶合法數值的 `X-Customer-Id` 標頭，解析後存入 request attribute `currentCustomerId`；缺少或格式錯誤回傳 `401 UNAUTHORIZED`。
+- **訂單歸屬與會員狀態限制**：
+  - 會員查詢、更新或取消訂單時，會比對訂單擁有者（`customerId`），非擁有者拋出例外並由 `GlobalExceptionHandler` 轉為 `403 FORBIDDEN`。
+  - 一般會員透過 `/orders/{id}/status` 僅可將狀態更新為 `cancelled`，嘗試改為其他狀態會被拒絕（`409 CONFLICT`）。
+
+## 訂單狀態流轉與庫存／額度機制
+
+- **訂單狀態**：`pending_payment`、`paid`、`cancelled`、`completed`、`expired`。
+- **下單與併發安全**：
+  - 支援 `Idempotency-Key` 避免重複建立訂單。
+  - 下單時對 `Product` 與 `CustomerProductQuota` 使用悲觀寫鎖（`PESSIMISTIC_WRITE`），檢查結單時間、庫存與每人累計限購（`perCustomerLimit`）。
+- **取消與逾期過期**：
+  - 訂單轉為 `cancelled` 或 `expired` 時，會回補商品庫存、扣回客戶已購額度，並寫入 `CustomerProductQuotaLog`（`STATUS_USER_CANCELLED`、`STATUS_ADMIN_CANCELLED`、`STATUS_EXPIRED`）。
+  - 逾期訂單排程由 `OrderService.expireOverdueOrders()` 統一處理，避免重複排程造成庫存或額度不一致。
+
+## 統一錯誤回應格式
+
+由 `GlobalExceptionHandler` 統一包裝為：
+
+```json
+{
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "錯誤說明",
+    "details": {}
+  }
+}

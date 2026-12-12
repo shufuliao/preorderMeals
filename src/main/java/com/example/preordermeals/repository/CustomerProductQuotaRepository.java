@@ -13,7 +13,7 @@ import java.util.Optional;
 @Repository
 public interface CustomerProductQuotaRepository extends JpaRepository<CustomerProductQuota, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT q FROM CustomerProductQuota q WHERE q.customerId = :customerId  AND productId = :productId")
+    @Query("SELECT q FROM CustomerProductQuota q WHERE q.customerId = :customerId  AND q.productId = :productId")
     Optional<CustomerProductQuota> findByCustomerIdAndProductIdWithLock(
             @Param("customerId") String customerId,
             @Param("productId") Long productId

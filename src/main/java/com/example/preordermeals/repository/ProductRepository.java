@@ -2,7 +2,6 @@ package com.example.preordermeals.repository;
 
 import com.example.preordermeals.entity.Product;
 import jakarta.persistence.LockModeType;
-import org.hibernate.LockMode;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;

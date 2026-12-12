@@ -2,8 +2,10 @@ package com.example.preordermeals.exception;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
@@ -102,12 +104,33 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity handleAllExceptions(Exception e){
+        String detail = (e.getMessage() != null && !e.getMessage().isBlank()) ? e.getMessage() : e.getClass().getSimpleName();
         Map<String, Object> errorBody = Map.of(
                 "code", "INTERNAL_SERVER_ERROR",
-                "message", "伺服器內部錯誤: " + e.getMessage(),
+                "message", "伺服器內部錯誤: " + detail,
                 "details", Map.of()
         );
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", errorBody));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity handleNotReadableException(HttpMessageNotReadableException ex){
+        Map<String, Object> errorBody = Map.of(
+            "code", "INVALID_REQUEST_BODY",
+            "message", "請求內容格式錯誤或無法解析",
+            "details", Map.of()
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", errorBody));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity handleMissingParamException(MissingServletRequestParameterException ex){
+        Map<String, Object> errorBody = Map.of(
+                "code", "MISSING_PARAMETER",
+                "message", "缺少必要參數: " + ex.getParameterName(),
+                "details", Map.of()
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", errorBody));
     }
 }
