@@ -4,6 +4,7 @@ import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.OrderItemRequest;
 import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.entity.Product;
+import com.example.preordermeals.exception.ConflictException;
 import com.example.preordermeals.repository.OrderRepository;
 import com.example.preordermeals.repository.ProductRepository;
 import com.example.preordermeals.service.OrderService;
@@ -104,7 +105,7 @@ public class OrderIntegrationTest {
         orderService.payOrder(order.getId());
 
         assertThatThrownBy(() -> orderService.payOrder(order.getId()))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(ConflictException.class);
 
         Order latestOrder = orderRepository.findById(order.getId()).orElseThrow();
         assertThat(latestOrder.getStatus()).isEqualTo("paid");
@@ -117,7 +118,7 @@ public class OrderIntegrationTest {
         orderRepository.saveAndFlush(order);
 
         assertThatThrownBy(() -> orderService.payOrder(order.getId()))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(ConflictException.class);
 
         Order latestOrder = orderRepository.findById(order.getId()).orElseThrow();
         Product latestProduct = productRepository.findById(testProduct.getId()).orElseThrow();
@@ -133,11 +134,11 @@ public class OrderIntegrationTest {
         orderRepository.saveAndFlush(order);
 
         assertThatThrownBy(() -> orderService.payOrder(order.getId()))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(ConflictException.class);
         // 逾時已回補 3，目前庫存應為 10
 
         assertThatThrownBy(() -> orderService.cancelOrder(order.getId()))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(ConflictException.class);
 
         Product latestProduct = productRepository.findById(testProduct.getId()).orElseThrow();
         assertThat(latestProduct.getStock()).isEqualTo(10);

@@ -3,6 +3,8 @@ package com.example.preordermeals;
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.OrderItemRequest;
 import com.example.preordermeals.entity.*;
+import com.example.preordermeals.exception.ConflictException;
+import com.example.preordermeals.exception.ForbiddenException;
 import com.example.preordermeals.repository.CustomerProductQuotaLogRepository;
 import com.example.preordermeals.repository.CustomerProductQuotaRepository;
 import com.example.preordermeals.repository.OrderRepository;
@@ -58,7 +60,7 @@ class OrderServiceTest {
         Order order = Order.builder().id(1L).status("completed").build();
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(ConflictException.class,
                 () -> orderService.updateOrderStatus(1L, "paid"));
     }
 
@@ -67,7 +69,7 @@ class OrderServiceTest {
         Order order = Order.builder().id(1L).status("pending_payment").build();
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(ConflictException.class,
                 () -> orderService.completeOrder(1L));
     }
 
@@ -114,7 +116,7 @@ class OrderServiceTest {
         Order order = Order.builder().id(1L).status("completed").build();
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(ConflictException.class,
                 () -> orderService.cancelOrder(1L));
     }
 
@@ -147,7 +149,7 @@ class OrderServiceTest {
         when(quotaRepository.findByCustomerIdAndProductIdWithLock("100", 10L))
                 .thenReturn(Optional.of(existingQuota));
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(ConflictException.class,
                 () -> orderService.createOrder(100L, request));
 
         assertEquals(10, product.getStock());
@@ -397,8 +399,8 @@ class OrderServiceTest {
 
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
 
-        IllegalStateException ex = assertThrows(
-                IllegalStateException.class,
+        ForbiddenException ex = assertThrows(
+                ForbiddenException.class,
                 () -> orderService.getOrderByIdForCustomer(1L, 200L)
         );
         assertTrue(ex.getMessage().contains("無權"));
@@ -413,7 +415,7 @@ class OrderServiceTest {
                 .build();
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
         assertThrows(
-                IllegalStateException.class,
+                ConflictException.class,
                 () -> orderService.updateOrderStatusForCustomer(1L, "paid", 100L)
         );
         assertEquals("pending_payment", order.getStatus());

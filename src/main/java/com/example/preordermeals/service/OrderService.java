@@ -3,6 +3,10 @@ package com.example.preordermeals.service;
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.OrderItemRequest;
 import com.example.preordermeals.entity.*;
+import com.example.preordermeals.exception.BusinessException;
+import com.example.preordermeals.exception.ConflictException;
+import com.example.preordermeals.exception.ForbiddenException;
+import com.example.preordermeals.exception.ResourceNotFoundException;
 import com.example.preordermeals.repository.CustomerProductQuotaLogRepository;
 import com.example.preordermeals.repository.CustomerProductQuotaRepository;
 import com.example.preordermeals.repository.OrderRepository;
@@ -11,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -69,13 +74,13 @@ public class OrderService {
 
         for (OrderItemRequest itemReq : sortedItems) {
             Product product = productRepository.findByIdWithLock(itemReq.getProductId())
-                    .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID:" + itemReq.getProductId()));
+                    .orElseThrow(() -> new ResourceNotFoundException("找不到商品，ID:" + itemReq.getProductId()));
 
             if (LocalDateTime.now().isAfter(product.getOrderDeadline())) {
-                throw new IllegalArgumentException("已超過商品 [" + product.getName() + "] 的預購結單時間！");
+                throw new ConflictException("ORDER_DEADLINE_PASSED", "已超過商品 [" + product.getName() + "] 的預購結單時間！");
             }
             if (product.getStock() < itemReq.getQuantity()) {
-                throw new IllegalArgumentException("商品 [" + product.getName() + "] 庫存不足！");
+                throw new ConflictException("INSUFFICIENT_STOCK", "商品 [" + product.getName() + "] 庫存不足！");
             }
 
             CustomerProductQuota quota = null;
@@ -89,7 +94,8 @@ public class OrderService {
 
                 int nextPurchasedQty = quota.getPurchasedQuantity() + itemReq.getQuantity();
                 if (nextPurchasedQty > product.getPerCustomerLimit()) {
-                    throw new IllegalArgumentException(
+                    throw new ConflictException(
+                            "PURCHASE_LIMIT_EXCEEDED",
                             "商品 [" + product.getName() + "] 超過每人累計限購數量（已購 "
                                     + quota.getPurchasedQuantity() + "，限購 " + product.getPerCustomerLimit() + "）！"
                     );
@@ -147,7 +153,7 @@ public class OrderService {
 
     public Order getOrderById(Long orderId) {
         return orderRepository.findById(orderId)
-                .orElseThrow(() -> new IllegalArgumentException("找不到該筆訂單，ID:" + orderId));
+                .orElseThrow(() -> new ResourceNotFoundException("找不到該筆訂單，ID:" + orderId));
     }
 
     public Order getOrderByIdForCustomer(Long orderId, Long customerId) {
@@ -159,7 +165,7 @@ public class OrderService {
     @Transactional
     public Order updateOrderStatus(Long id, String status) {
         if (!ALLOWED_STATUS.contains(status)) {
-            throw new IllegalArgumentException("不合法的訂單狀態: " + status);
+            throw new BusinessException("INVALID_REQUEST", HttpStatus.BAD_REQUEST, "不合法的訂單狀態: " + status);
         }
 
         Order order = getOrderById(id);
@@ -170,10 +176,10 @@ public class OrderService {
     public Order updateOrderStatusForCustomer(Long id, String status, Long customerId) {
         Order order = getOrderByIdForCustomer(id, customerId);
         if (!ALLOWED_STATUS.contains(status)) {
-            throw new IllegalArgumentException("不合法的訂單狀態: " + status);
+            throw new BusinessException("INVALID_REQUEST", HttpStatus.BAD_REQUEST, "不合法的訂單狀態: " + status);
         }
         if (!"cancelled".equals(status)) {
-            throw new IllegalStateException("一般會員僅可將訂單狀態更新為 cancelled，目前請求狀態: " + status);
+            throw new ConflictException("INVALID_STATE_TRANSITION", "一般會員僅可將訂單狀態更新為 cancelled，目前請求狀態: " + status);
         }
         return transitionStatus(order, status);
     }
@@ -264,7 +270,7 @@ public class OrderService {
         Order order = getOrderById(orderId);
 
         if (!"pending_payment".equals(order.getStatus())) {
-            throw new IllegalStateException("只有待付款（pending_payment）的訂單才能由 Admin 調整為已付款，目前狀態: " + order.getStatus());
+            throw new ConflictException("INVALID_STATE_TRANSITION", "只有待付款（pending_payment）的訂單才能由 Admin 調整為已付款，目前狀態: " + order.getStatus());
         }
 
         order.setStatus("paid");
@@ -305,7 +311,7 @@ public class OrderService {
 
         Set<String> allowedNext = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, Set.of());
         if (!allowedNext.contains(targetStatus)) {
-            throw new IllegalStateException("不允許的訂單狀態流轉: " + currentStatus + " -> " + targetStatus);
+            throw new ConflictException("INVALID_STATE_TRANSITION", "不允許的訂單狀態流轉: " + currentStatus + " -> " + targetStatus);
         }
 
         if ("cancelled".equals(targetStatus) || "expired".equals(targetStatus)) {
@@ -365,25 +371,25 @@ public class OrderService {
 
     private void validateOrderOwner(Order order, Long customerId) {
         if (customerId == null || !String.valueOf(customerId).equals(order.getCustomerId())) {
-            throw new IllegalStateException("無權存取或操作此筆訂單，訂單編號: " + order.getId());
+            throw new ForbiddenException("無權存取或操作此筆訂單，訂單編號: " + order.getId());
         }
     }
 
     private String validateAdminReason(String reason) {
         if (reason == null || reason.isBlank()) {
-            throw new IllegalArgumentException("管理員操作必須填寫原因（resultReason）！");
+            throw new BusinessException("INVALID_REQUEST", HttpStatus.BAD_REQUEST, "管理員操作必須填寫原因（resultReason）！");
         }
         return reason.trim();
     }
 
     private Order executePayOrder(Order order){
         if(!"pending_payment".equals(order.getStatus())){
-            throw new IllegalStateException("只有待付款（pending_payment）的訂單才能付款，目前狀態:" + order.getStatus());
+            throw new ConflictException("INVALID_STATE_TRANSITION", "只有待付款（pending_payment）的訂單才能付款，目前狀態:" + order.getStatus());
         }
 
         if(order.getExpiresAt() != null && LocalDateTime.now().isAfter(order.getExpiresAt())){
             expireOrderNewTransaction(order.getId());
-            throw new IllegalStateException("訂單已超過付款期限（expiresAt），已自動轉為已過期（expired）並回補庫存");
+            throw new ConflictException("ORDER_EXPIRED", "訂單已超過付款期限（expiresAt），已自動轉為已過期（expired）並回補庫存");
         }
 
         return transitionStatus(order, "paid");

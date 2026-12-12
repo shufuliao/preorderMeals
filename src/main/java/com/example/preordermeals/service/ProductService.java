@@ -4,8 +4,11 @@ import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.dto.CreateProductRequest;
 import com.example.preordermeals.dto.UpdateProductRequest;
 import com.example.preordermeals.entity.Product;
+import com.example.preordermeals.exception.BusinessException;
+import com.example.preordermeals.exception.ResourceNotFoundException;
 import com.example.preordermeals.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,11 +45,11 @@ public class ProductService {
     @Transactional
     public Product updateProduct(Long id, UpdateProductRequest request){
         Product product = productRepository.findByIdWithLock(id)
-                .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID:" + id));
+                .orElseThrow(() -> new ResourceNotFoundException("找不到商品，ID:" + id));
 
         if(request.getName() != null){
             if(request.getName().isBlank()){
-                throw new IllegalArgumentException("產品名稱不可為空白");
+                throw new BusinessException("INVALID_REQUEST", HttpStatus.BAD_REQUEST,"產品名稱不可為空白");
             }
             product.setName(request.getName().trim());
         }

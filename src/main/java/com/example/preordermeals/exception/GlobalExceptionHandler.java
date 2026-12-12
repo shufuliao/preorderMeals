@@ -133,4 +133,14 @@ public class GlobalExceptionHandler {
         );
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", errorBody));
     }
+
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity handleBusinessException(BusinessException ex){
+        Map<String, Object> errorBody = Map.of(
+                "code", ex.getCode(),
+                "message", ex.getMessage() != null ? ex.getMessage() : "業務處理錯誤",
+                "details", Map.of()
+        );
+        return  ResponseEntity.status(ex.getStatus()).body(Map.of("error", errorBody));
+    }
 }
