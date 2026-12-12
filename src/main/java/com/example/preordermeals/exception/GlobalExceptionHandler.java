@@ -19,8 +19,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity handleValidationExceptions(MethodArgumentNotValidException ex){
         Map<String, String> details = new HashMap<>();
         for(org.springframework.validation.ObjectError error : ex.getBindingResult().getAllErrors()){
-            String fieldName = ((FieldError) error).getField();
-            String errorMessage = error.getDefaultMessage();
+            String fieldName = (error instanceof FieldError) ? ((FieldError) error).getField() : error.getObjectName();
+            String errorMessage = error.getDefaultMessage() != null ? error.getDefaultMessage() : "欄位驗證失敗";
             details.put(fieldName, errorMessage);
         }
 
