@@ -17,4 +17,5 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Page<Order> findByCustomerIdAndStatus(String customerId, String status, Pageable pageable);
     List<Order> findByStatusAndExpiresAtBefore(String status, LocalDateTime time);
     Optional<Order> findByIdempotencyKey(String idempotencyKey);
+    Optional<Order> findByCustomerIdAndIdempotencyKey(String customerId, String idempotencyKey);
 }

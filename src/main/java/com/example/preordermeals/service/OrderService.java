@@ -18,10 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
@@ -49,14 +46,14 @@ public class OrderService {
                 ? request.getIdempotencyKey().trim()
                 : null;
 
-        if (normalizedKey != null) {
-            Optional<Order> existingOrder = orderRepository.findByIdempotencyKey(normalizedKey);
-            if (existingOrder.isPresent()) {
-                return existingOrder.get();
+        String customerStr = String.valueOf(customerId);
+
+        if(normalizedKey != null){
+            Optional<Order> existingOrder = orderRepository.findByCustomerIdAndIdempotencyKey(customerStr, normalizedKey);
+            if(existingOrder.isPresent()){
+                return  existingOrder.get();
             }
         }
-
-        String customerStr = String.valueOf(customerId);
 
         Order order = Order.builder()
                 .customerId(customerStr)
@@ -68,7 +65,9 @@ public class OrderService {
         int total = 0;
         LocalDate earliestPickupDate = null;
 
-        for (OrderItemRequest itemReq : request.getItems()) {
+        List<OrderItemRequest> sortedItems = request.getItems().stream().sorted(Comparator.comparing(OrderItemRequest::getProductId)).toList();
+
+        for (OrderItemRequest itemReq : sortedItems) {
             Product product = productRepository.findByIdWithLock(itemReq.getProductId())
                     .orElseThrow(() -> new IllegalArgumentException("找不到商品，ID:" + itemReq.getProductId()));
 
@@ -130,10 +129,10 @@ public class OrderService {
         try {
             savedOrder = orderRepository.saveAndFlush(order);
         } catch (DataIntegrityViolationException ex) {
-            if (normalizedKey != null) {
-                return findExistingByIdempotencyKeyInNewTx(normalizedKey)
-                        .orElseThrow(() -> ex);
+            if(normalizedKey != null){
+                return findExistingByIdempotencyKeyInNewTx(customerStr,normalizedKey).orElseThrow(() -> ex);
             }
+            
             throw ex;
         }
 
@@ -142,8 +141,8 @@ public class OrderService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public Optional<Order> findExistingByIdempotencyKeyInNewTx(String idempotencyKey) {
-        return orderRepository.findByIdempotencyKey(idempotencyKey);
+    public Optional<Order> findExistingByIdempotencyKeyInNewTx(String customerId, String idempotencyKey) {
+        return orderRepository.findByCustomerIdAndIdempotencyKey(customerId, idempotencyKey);
     }
 
     public Order getOrderById(Long orderId) {
