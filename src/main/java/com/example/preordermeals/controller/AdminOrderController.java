@@ -1,6 +1,7 @@
 package com.example.preordermeals.controller;
 
 import com.example.preordermeals.dto.AdminOrderActionRequest;
+import com.example.preordermeals.dto.UpdateOrderStatusRequest;
 import com.example.preordermeals.entity.CustomerProductQuotaLog;
 import com.example.preordermeals.entity.Order;
 import com.example.preordermeals.service.OrderService;
@@ -40,14 +41,9 @@ public class AdminOrderController {
     @PatchMapping("/{id}/status")
     public ResponseEntity<Order> updateStatus(
             @PathVariable("id") Long id,
-            @RequestBody Map<String, String> body
-    ) {
-        String status = body != null ? body.get("status") : null;
-        if (status == null || status.isBlank()) {
-            throw new IllegalArgumentException("狀態不可為空");
-        }
-
-        return ResponseEntity.ok(orderService.updateOrderStatus(id, status.trim()));
+            @Valid @RequestBody UpdateOrderStatusRequest request
+            ) {
+        return ResponseEntity.ok(orderService.updateOrderStatus(id, request.getStatus().trim()));
     }
 
     @PostMapping("/{id}/complete")
