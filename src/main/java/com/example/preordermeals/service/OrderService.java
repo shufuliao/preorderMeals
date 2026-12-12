@@ -132,7 +132,7 @@ public class OrderService {
             if(normalizedKey != null){
                 return findExistingByIdempotencyKeyInNewTx(customerStr,normalizedKey).orElseThrow(() -> ex);
             }
-            
+
             throw ex;
         }
 

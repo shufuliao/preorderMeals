@@ -142,4 +142,33 @@ public class OrderIntegrationTest {
         Product latestProduct = productRepository.findById(testProduct.getId()).orElseThrow();
         assertThat(latestProduct.getStock()).isEqualTo(10);
     }
+
+    @Test
+    void shouldCreateSeparateOrdersWhenDifferentCustomersUseSameIdempotencyKey(){
+        OrderItemRequest itemReq1 = new OrderItemRequest();
+        itemReq1.setProductId(testProduct.getId());
+        itemReq1.setQuantity(1);
+
+        CreateOrderRequest request1 = new CreateOrderRequest();
+        request1.setItems(List.of(itemReq1));
+        request1.setIdempotencyKey("shared-key-999");
+
+        OrderItemRequest itemReq2 = new OrderItemRequest();
+        itemReq2.setProductId(testProduct.getId());
+        itemReq2.setQuantity(1);
+
+        CreateOrderRequest request2 = new CreateOrderRequest();
+        request2.setItems(List.of(itemReq2));
+        request2.setIdempotencyKey("shared-key-999");
+
+        Order orderCustomer1 = orderService.createOrder(1L, request1);
+        Order orderCustomer2 = orderService.createOrder(2L, request2);
+
+        assertThat(orderCustomer1.getId()).isNotEqualTo(orderCustomer2.getId());
+        assertThat(orderCustomer1.getCustomerId()).isEqualTo("1");
+        assertThat(orderCustomer2.getCustomerId()).isEqualTo("2");
+
+        Product updatedProduct = productRepository.findById(testProduct.getId()).orElseThrow();
+        assertThat(updatedProduct.getStock()).isEqualTo(8);
+    }
 }
