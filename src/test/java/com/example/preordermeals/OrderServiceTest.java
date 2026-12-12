@@ -386,4 +386,36 @@ class OrderServiceTest {
         assertEquals("超過付款期限，訂單自動過期失效", logs.get(1).getResultReason());
         verify(quotaLogRepository).findByOrderIdOrderByIdAsc(1L);
     }
+
+    @Test
+    void getOrderByIdForCustomerWhenNotOwnerShouldThrowForbiddenState(){
+        Order order = Order.builder()
+                .id(1L)
+                .customerId("100")
+                .status("pending_payment")
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        IllegalStateException ex = assertThrows(
+                IllegalStateException.class,
+                () -> orderService.getOrderByIdForCustomer(1L, 200L)
+        );
+        assertTrue(ex.getMessage().contains("無權"));
+    }
+
+    @Test
+    void updateOrderStatusForCustomerToNonCancelledShouldThrowIllegalState(){
+        Order order = Order.builder()
+                .id(1L)
+                .customerId("100")
+                .status("pending_payment")
+                .build();
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        assertThrows(
+                IllegalStateException.class,
+                () -> orderService.updateOrderStatusForCustomer(1L, "paid", 100L)
+        );
+        assertEquals("pending_payment", order.getStatus());
+    }
 }
