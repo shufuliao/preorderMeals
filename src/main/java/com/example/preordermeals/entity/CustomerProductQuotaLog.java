@@ -56,7 +56,7 @@ public class CustomerProductQuotaLog {
         if(this.createdAt == null){
             this.createdAt = LocalDateTime.now();
         }
-        if(this.status != null && this.status == STATUS_PENDING_PAYMENT) {
+        if( java.util.Objects.equals(this.status, STATUS_PENDING_PAYMENT)) {
             this.resultReason = null;
         }
     }

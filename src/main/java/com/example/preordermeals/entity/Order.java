@@ -59,6 +59,16 @@ public class Order {
 
     @PrePersist
     public void prePersist(){
-        this.createdAt = LocalDateTime.now();
+        if(this.createdAt == null){
+            this.createdAt = LocalDateTime.now();
+        }
+    }
+
+    public void addItem(OrderItem item){
+        if( item == null ){
+            return;
+        }
+        items.add(item);
+        item.setOrder(this);
     }
 }

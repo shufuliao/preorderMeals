@@ -3,14 +3,19 @@ package com.example.preordermeals.config;
 import com.example.preordermeals.entity.Product;
 import com.example.preordermeals.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Component
 @RequiredArgsConstructor
+@Profile("!prod")
+@Slf4j
 public class DataInitializer implements CommandLineRunner {
     private final ProductRepository productRepository;
 
@@ -38,9 +43,8 @@ public class DataInitializer implements CommandLineRunner {
                 .perCustomerLimit(1)
                 .build();
 
-        productRepository.save(p1);
-        productRepository.save(p2);
+        productRepository.saveAll(List.of(p1, p2));
 
-        System.out.println(">> 已成功初始化測試商品資料！");
+        log.info(">> 已成功初始化測試商品資料！");
     }
 }

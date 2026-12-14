@@ -1,7 +1,7 @@
 package com.example.preordermeals.dto;
 
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 public class UpdateProductRequest {
-    @Size(min = 1, message = "產品名稱不可為空")
+    @Pattern(regexp = ".*\\S.*", message = "產品名稱不可為空白")
     private String name;
 
     @Min(value = 1,message = "單價必須大於 0")

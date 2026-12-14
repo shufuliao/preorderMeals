@@ -50,6 +50,9 @@ public class OrderService {
         String normalizedKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
                 ? request.getIdempotencyKey().trim()
                 : null;
+        if( customerId == null){
+            throw new ForbiddenException("缺少會員身分識別");
+        }
 
         String customerStr = String.valueOf(customerId);
 

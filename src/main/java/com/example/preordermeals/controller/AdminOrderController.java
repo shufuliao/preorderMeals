@@ -15,7 +15,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/admin/orders")
@@ -43,7 +42,10 @@ public class AdminOrderController {
             @PathVariable("id") Long id,
             @Valid @RequestBody UpdateOrderStatusRequest request
             ) {
-        return ResponseEntity.ok(orderService.updateOrderStatus(id, request.getStatus().trim()));
+        if( request.getStatus() != null) {
+            return ResponseEntity.ok(orderService.updateOrderStatus(id, request.getStatus().trim()));
+        }
+        throw new IllegalArgumentException("狀態不可為空");
     }
 
     @PostMapping("/{id}/complete")

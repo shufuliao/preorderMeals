@@ -50,6 +50,7 @@ public class OrderController {
             @RequestParam String status
     ) {
         Long customerId = (Long) request.getAttribute("currentCustomerId");
+        status = (status != null) ? status.trim() : null;
         Order updatedOrder = orderService.updateOrderStatusForCustomer(id, status, customerId);
         return ResponseEntity.ok(updatedOrder);
     }

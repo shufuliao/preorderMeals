@@ -11,6 +11,7 @@ public class OrderItemRequest {
     @NotNull(message = "Product ID 不可為空")
     private Long productId;
 
+    @NotNull
     @Min(value = 1,message = "訂購數量至少要 1 個")
     private Integer quantity;
 }

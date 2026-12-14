@@ -16,7 +16,7 @@ public class CreateProductRequest {
     private String name;
 
     @NotNull(message = "價格不可為空")
-    @Min(value = 0, message = "價格必須大於或等於 0")
+    @Min(value = 1, message = "價格必須大於或等於 1")
     private Integer price;
 
     @NotNull(message = "取餐日不可為空")
