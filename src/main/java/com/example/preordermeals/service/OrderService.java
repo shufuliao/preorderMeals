@@ -251,20 +251,7 @@ public class OrderService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void expireSingleOrder(Long orderId) {
         Order order = orderRepository.findById(orderId).orElse(null);
-
-        if (order == null || !"pending_payment".equals(order.getStatus())) {
-            return;
-        }
-        if (order.getExpiresAt() == null || LocalDateTime.now().isBefore(order.getExpiresAt())) {
-            return;
-        }
-
-        applyStatusTransition(
-                order,
-                "expired",
-                CustomerProductQuotaLog.STATUS_EXPIRED,
-                "超過付款期限，訂單自動過期失效"
-        );
+        expireOrderIfOverdue(order);
     }
 
     @Transactional
@@ -398,17 +385,31 @@ public class OrderService {
         return transitionStatus(order, "paid");
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void expireOrderNewTransaction(Long orderId){
+        Order order = getOrderById(orderId);
+        expireOrderIfOverdue(order);
+    }
+
     @Transactional
     public Order payOrderForCustomer(Long orderId, Long customerId){
         Order order = getOrderByIdForCustomer(orderId, customerId);
         return executePayOrder(order);
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void expireOrderNewTransaction(Long orderId){
-        Order order = getOrderById(orderId);
-        if( "pending_payment".equals(order.getStatus())){
-            transitionStatus(order, "expired");
+    private void expireOrderIfOverdue(Order order){
+        if(order == null || !"pending_payment".equals(order.getStatus())){
+            return;
         }
+        if(order.getExpiresAt() == null || LocalDateTime.now().isBefore(order.getExpiresAt())){
+            return;
+        }
+
+        applyStatusTransition(
+                order,
+                "expired",
+                CustomerProductQuotaLog.STATUS_EXPIRED,
+                "超過付款期限，訂單自動過期失效"
+        );
     }
 }

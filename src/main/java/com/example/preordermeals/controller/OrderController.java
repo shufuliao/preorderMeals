@@ -28,7 +28,7 @@ public class OrderController {
             createOrderRequest.setIdempotencyKey(idempotencyKey.trim());
         }
 
-        Long customerId = (Long) request.getAttribute("currentCustomerId");
+        Long customerId = currentCustomerId(request);
         Order savedOrder = orderService.createOrder(customerId, createOrderRequest);
         return ResponseEntity.ok(savedOrder);
     }
@@ -38,7 +38,7 @@ public class OrderController {
             HttpServletRequest request,
             @PathVariable Long orderId
     ) {
-        Long customerId = (Long) request.getAttribute("currentCustomerId");
+        Long customerId = currentCustomerId(request);
         Order order = orderService.getOrderByIdForCustomer(orderId, customerId);
         return ResponseEntity.ok(order);
     }
@@ -49,7 +49,7 @@ public class OrderController {
             @PathVariable("id") Long id,
             @RequestParam String status
     ) {
-        Long customerId = (Long) request.getAttribute("currentCustomerId");
+        Long customerId = currentCustomerId(request);
         status = (status != null) ? status.trim() : null;
         Order updatedOrder = orderService.updateOrderStatusForCustomer(id, status, customerId);
         return ResponseEntity.ok(updatedOrder);
@@ -60,7 +60,7 @@ public class OrderController {
             HttpServletRequest request,
             @PathVariable("id") Long id
     ) {
-        Long customerId = (Long) request.getAttribute("currentCustomerId");
+        Long customerId = currentCustomerId(request);
         Order canceledOrder = orderService.cancelOrderForCustomer(id, customerId);
         return ResponseEntity.ok(canceledOrder);
     }
@@ -72,9 +72,13 @@ public class OrderController {
             @RequestParam(required = false) String status,
             Pageable pageable
     ) {
-        Long currentCustomerId = (Long) request.getAttribute("currentCustomerId");
+        Long currentCustomerId = currentCustomerId(request);
         String effectiveCustomerId = (currentCustomerId != null) ? String.valueOf(currentCustomerId) : customerId;
         Page<Order> orders = orderService.getAllOrders(effectiveCustomerId, status, pageable);
         return ResponseEntity.ok(orders);
+    }
+
+    private Long currentCustomerId(HttpServletRequest request){
+        return (Long) request.getAttribute("currentCustomerId");
     }
 }

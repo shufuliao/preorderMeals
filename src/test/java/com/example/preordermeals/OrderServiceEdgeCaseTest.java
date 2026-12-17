@@ -1,4 +1,4 @@
-package com.example.preordermeals.service;
+package com.example.preordermeals;
 
 import com.example.preordermeals.dto.CreateOrderRequest;
 import com.example.preordermeals.entity.Order;
@@ -9,6 +9,7 @@ import com.example.preordermeals.repository.CustomerProductQuotaLogRepository;
 import com.example.preordermeals.repository.CustomerProductQuotaRepository;
 import com.example.preordermeals.repository.OrderRepository;
 import com.example.preordermeals.repository.ProductRepository;
+import com.example.preordermeals.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -78,5 +79,60 @@ class OrderServiceEdgeCaseTest {
 
         ConflictException ex = assertThrows(ConflictException.class, () -> orderService.payOrder(20L));
         assertEquals("ORDER_EXPIRED", ex.getCode());
+    }
+
+    @Test
+    void createOrder_whenIdempotencyKeyAlreadyExists_shouldReturnExistingOrderWithoutLockingProduct(){
+        Order existing = Order.builder()
+                .id(99L)
+                .customerId("7")
+                .status("pending_payment")
+                .build();
+
+        CreateOrderRequest req = new CreateOrderRequest();
+        req.setIdempotencyKey("  idem-key-1  ");
+
+        when(orderRepository.findByCustomerIdAndIdempotencyKey("7", "idem-key-1"))
+                .thenReturn(Optional.of(existing));
+
+        Order result = orderService.createOrder(7L, req);
+
+        assertEquals(99L, result.getId());
+        verify(productRepository, never()).findByIdWithLock(any());
+        verify(orderRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void payOrderForCustomer_whenNotOwner_shouldThrowForbiddenException(){
+        Order order = Order.builder()
+                .id(30L)
+                .customerId("1")
+                .status("pending_payment")
+                .build();
+
+        when(orderRepository.findById(30L)).thenReturn(Optional.of(order));
+
+        assertThrows(ForbiddenException.class, () -> orderService.payOrderForCustomer(30L, 2L));
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void payOrder_whenAlreadyPaid_shouldThrowInvalidStateTransitionConflict(){
+        Order paidOrder = Order.builder()
+                .id(40L)
+                .customerId("1")
+                .status("paid")
+                .build();
+        when(orderRepository.findById(40L)).thenReturn(Optional.of(paidOrder));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> orderService.payOrder(40L));
+        assertEquals("INVALID_STATE_TRANSITION", ex.getCode());
+    }
+
+    @Test
+    void updateOrderStatus_whenStatusNotAllowed_shouldThrowInvalidRequestBusinessException(){
+        BusinessException ex = assertThrows(BusinessException.class, () -> orderService.updateOrderStatus(1L, "shipped"));
+        assertEquals("INVALID_REQUEST", ex.getCode());
+        verify(orderRepository, never()).findById(any());
     }
 }
