@@ -47,13 +47,16 @@ public class OrderService {
 
     @Transactional
     public Order createOrder(Long customerId, CreateOrderRequest request) {
-        String normalizedKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
-                ? request.getIdempotencyKey().trim()
-                : null;
         if( customerId == null){
             throw new ForbiddenException("缺少會員身分識別");
         }
-
+        if(request == null){
+            throw new ForbiddenException("缺少會員新增資訊");
+        }
+        String normalizedKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
+                ? request.getIdempotencyKey().trim()
+                : null;
+        LocalDateTime now = LocalDateTime.now();
         String customerStr = String.valueOf(customerId);
 
         if(normalizedKey != null){
@@ -66,7 +69,7 @@ public class OrderService {
         Order order = Order.builder()
                 .customerId(customerStr)
                 .status("pending_payment")
-                .expiresAt(LocalDateTime.now().plusMinutes(15))
+                .expiresAt(now.plusMinutes(15))
                 .idempotencyKey(normalizedKey)
                 .build();
 
@@ -79,7 +82,7 @@ public class OrderService {
             Product product = productRepository.findByIdWithLock(itemReq.getProductId())
                     .orElseThrow(() -> new ResourceNotFoundException("找不到商品，ID:" + itemReq.getProductId()));
 
-            if (LocalDateTime.now().isAfter(product.getOrderDeadline())) {
+            if (now.isAfter(product.getOrderDeadline())) {
                 throw new ConflictException("ORDER_DEADLINE_PASSED", "已超過商品 [" + product.getName() + "] 的預購結單時間！");
             }
             if (product.getStock() < itemReq.getQuantity()) {
