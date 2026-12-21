@@ -325,10 +325,8 @@ public class OrderService {
     private void releaseQuotaAndStock(Order order, Short targetStatus, String resultReason) {
         List<OrderItem> items = order.getItems() == null ? List.of() : order.getItems();
         List<OrderItem> sortedItems = items.stream()
-                .sorted(Comparator.comparing(
-                        item -> item.getProduct() != null ? item.getProduct().getId() : null,
-                        Comparator.nullsLast(Comparator.naturalOrder())
-                ))
+                .filter(item -> item != null && item.getProduct() != null && item.getProduct().getId() != null)
+                .sorted(Comparator.comparing(item -> item.getProduct().getId()))
                 .toList();
 
         for (OrderItem item : sortedItems) {
@@ -362,10 +360,13 @@ public class OrderService {
     }
 
     private void recordQuotaLogs(Order order, Short status, String resultReason) {
-        if (order.getCustomerId() == null) {
+        if (order.getCustomerId() == null || order.getItems() == null) {
             return;
         }
         for (OrderItem item : order.getItems()) {
+            if (item == null || item.getProduct() == null || item.getProduct().getId() == null) {
+                continue;
+            }
             quotaLogRepository.save(CustomerProductQuotaLog.builder()
                     .orderId(order.getId())
                     .customerId(order.getCustomerId())
