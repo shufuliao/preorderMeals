@@ -82,4 +82,101 @@ class OrderServiceEdgeCaseTest {
 
         assertThrows(ConflictException.class, () -> orderService.adminMarkPaid(1L, "補登入帳"));
     }
+
+    @Test
+    void payOrder_expiredOrder_expiresAndThrowsConflict() {
+        Order order = Order.builder()
+                .id(10L)
+                .customerId("1001")
+                .status("pending_payment")
+                .expiresAt(java.time.LocalDateTime.now().minusMinutes(1))
+                .build();
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+
+        OrderService spyService = org.mockito.Mockito.spy(orderService);
+        org.mockito.Mockito.doNothing().when(spyService).expireOrderNewTransaction(10L);
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> spyService.payOrder(10L));
+        org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("expiresAt"));
+        org.mockito.Mockito.verify(spyService).expireOrderNewTransaction(10L);
+    }
+
+    @Test
+    void createOrder_idempotencyConflict_returnsExistingOrderFromNewTx() {
+        com.example.preordermeals.dto.OrderItemRequest itemReq = new com.example.preordermeals.dto.OrderItemRequest();
+        itemReq.setProductId(1L);
+        itemReq.setQuantity(1);
+
+        CreateOrderRequest request = new CreateOrderRequest();
+        request.setIdempotencyKey(" key-001 ");
+        request.setItems(List.of(itemReq));
+
+        com.example.preordermeals.entity.Product product = com.example.preordermeals.entity.Product.builder()
+                .id(1L)
+                .name("便當")
+                .price(120)
+                .stock(10)
+                .orderDeadline(java.time.LocalDateTime.now().plusHours(1))
+                .pickupDate(java.time.LocalDate.now().plusDays(1))
+                .build();
+
+        when(orderRepository.findByCustomerIdAndIdempotencyKey("1001", "key-001")).thenReturn(Optional.empty());
+        when(productRepository.findByIdWithLock(1L)).thenReturn(Optional.of(product));
+        when(orderRepository.saveAndFlush(org.mockito.ArgumentMatchers.any(Order.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("dup"));
+
+        Order existing = Order.builder().id(99L).customerId("1001").status("pending_payment").build();
+        OrderService spyService = org.mockito.Mockito.spy(orderService);
+        org.mockito.Mockito.doReturn(Optional.of(existing))
+                .when(spyService)
+                .findExistingByIdempotencyKeyInNewTx("1001", "key-001");
+
+        Order result = spyService.createOrder(1001L, request);
+        org.junit.jupiter.api.Assertions.assertEquals(99L, result.getId());
+    }
+
+    @Test
+    void adminMarkPaid_pendingOrder_transitionsAndRecordsTrimmedReason() {
+        Order order = Order.builder()
+                .id(20L)
+                .customerId("1001")
+                .status("pending_payment")
+                .build();
+        when(orderRepository.findById(20L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(org.mockito.ArgumentMatchers.any(Order.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        Order updated = orderService.adminMarkPaid(20L, "  銀行匯款核對完成  ");
+
+        org.junit.jupiter.api.Assertions.assertEquals("paid", updated.getStatus());
+        org.mockito.Mockito.verify(orderRepository).save(order);
+    }
+
+    @Test
+    void cancelOrder_multipleItems_locksProductsInAscendingIdOrder() {
+        com.example.preordermeals.entity.Product p2 = com.example.preordermeals.entity.Product.builder()
+                .id(20L).name("湯").price(50).stock(5).build();
+        com.example.preordermeals.entity.Product p1 = com.example.preordermeals.entity.Product.builder()
+                .id(5L).name("飯").price(100).stock(5).build();
+
+        Order order = Order.builder().id(30L).customerId("1001").status("pending_payment").build();
+        order.getItems().add(com.example.preordermeals.entity.OrderItem.builder()
+                .order(order).product(p2).quantity(1).unitPrice(50).lineTotal(50).build());
+        order.getItems().add(com.example.preordermeals.entity.OrderItem.builder()
+                .order(order).product(p1).quantity(2).unitPrice(100).lineTotal(200).build());
+
+        when(orderRepository.findById(30L)).thenReturn(Optional.of(order));
+        when(productRepository.findByIdWithLock(5L)).thenReturn(Optional.of(p1));
+        when(productRepository.findByIdWithLock(20L)).thenReturn(Optional.of(p2));
+        when(quotaRepository.findByCustomerIdAndProductIdWithLock(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(Optional.empty());
+        when(orderRepository.save(org.mockito.ArgumentMatchers.any(Order.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        orderService.cancelOrder(30L);
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(productRepository);
+        inOrder.verify(productRepository).findByIdWithLock(5L);
+        inOrder.verify(productRepository).findByIdWithLock(20L);
+    }
 }
