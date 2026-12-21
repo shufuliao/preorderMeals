@@ -53,6 +53,9 @@ public class OrderService {
         if(request == null){
             throw new ForbiddenException("缺少會員新增資訊");
         }
+        if(request.getItems() == null || request.getItems().isEmpty()){
+            throw new BusinessException("INVALID_REQUEST", HttpStatus.BAD_REQUEST, "訂單至少需要一項商品");
+        }
         String normalizedKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
                 ? request.getIdempotencyKey().trim()
                 : null;
@@ -320,7 +323,8 @@ public class OrderService {
     }
 
     private void releaseQuotaAndStock(Order order, Short targetStatus, String resultReason) {
-        List<OrderItem> sortedItems = order.getItems().stream()
+        List<OrderItem> items = order.getItems() == null ? List.of() : order.getItems();
+        List<OrderItem> sortedItems = items.stream()
                 .sorted(Comparator.comparing(
                         item -> item.getProduct() != null ? item.getProduct().getId() : null,
                         Comparator.nullsLast(Comparator.naturalOrder())
