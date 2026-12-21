@@ -209,15 +209,20 @@ public class OrderService {
     }
 
     public Page<Order> getAllOrders(String customerId, String status, Pageable pageable) {
-        boolean hasCustomer = customerId != null && !customerId.trim().isEmpty();
-        boolean hasStatus = status != null && !status.trim().isEmpty();
+        String normalizedCustomerId = (customerId != null && !customerId.trim().isEmpty())
+                ? customerId.trim()
+                : null;
+        String normalizedStatus = (status != null && !status.trim().isEmpty())
+                ? status.trim()
+                : null;
 
-        if (hasCustomer && hasStatus) {
-            return orderRepository.findByCustomerIdAndStatus(customerId, status, pageable);
-        } else if (hasCustomer) {
-            return orderRepository.findByCustomerId(customerId, pageable);
-        } else if (hasStatus) {
-            return orderRepository.findByStatus(status, pageable);
+        if (normalizedCustomerId != null && normalizedStatus != null) {
+            return orderRepository.findByCustomerIdAndStatus(normalizedCustomerId, normalizedStatus, pageable);
+        }
+        else if (normalizedCustomerId != null){
+            return orderRepository.findByCustomerId(normalizedCustomerId, pageable);
+        } else if (normalizedStatus != null){
+            return orderRepository.findByStatus(normalizedStatus, pageable);
         }
         return orderRepository.findAll(pageable);
     }
@@ -266,10 +271,9 @@ public class OrderService {
             throw new ConflictException("INVALID_STATE_TRANSITION", "只有待付款（pending_payment）的訂單才能由 Admin 調整為已付款，目前狀態: " + order.getStatus());
         }
 
-        order.setStatus("paid");
-        Order savedOrder = orderRepository.save(order);
-        recordQuotaLogs(savedOrder, CustomerProductQuotaLog.STATUS_ADMIN_PAID, normalizedReason);
-        return savedOrder;
+        Order updatedOrder = applyStatusTransition(order, "paid", null, null);
+        recordQuotaLogs(updatedOrder, CustomerProductQuotaLog.STATUS_ADMIN_PAID, normalizedReason);
+        return updatedOrder;
     }
 
     @Transactional
@@ -316,7 +320,14 @@ public class OrderService {
     }
 
     private void releaseQuotaAndStock(Order order, Short targetStatus, String resultReason) {
-        for (OrderItem item : order.getItems()) {
+        List<OrderItem> sortedItems = order.getItems().stream()
+                .sorted(Comparator.comparing(
+                        item -> item.getProduct() != null ? item.getProduct().getId() : null,
+                        Comparator.nullsLast(Comparator.naturalOrder())
+                ))
+                .toList();
+
+        for (OrderItem item : sortedItems) {
             Product product = item.getProduct();
             Long productId = product.getId();
 
